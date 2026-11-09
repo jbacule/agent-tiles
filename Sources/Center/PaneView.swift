@@ -1,0 +1,159 @@
+import SwiftUI
+
+/// One terminal pane: header, terminal body, and a permission card when Claude needs approval.
+struct PaneView: View {
+    @Environment(AppStore.self) private var store
+    let terminal: TerminalSession
+    let isActive: Bool
+
+    private static let radius: CGFloat = 7
+
+    var body: some View {
+        let needsYou = terminal.state == .needsYou
+
+        VStack(spacing: 0) {
+            PaneHeader(terminal: terminal)
+            Theme.line.frame(height: 1)
+            TerminalHostView(terminalID: terminal.id, isActive: isActive)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if needsYou {
+                PermissionCard(terminalID: terminal.id, permission: terminal.pendingPermission)
+            }
+        }
+        .background(Theme.pane)
+        .clipShape(RoundedRectangle(cornerRadius: Self.radius))
+        .overlay(
+            RoundedRectangle(cornerRadius: Self.radius)
+                .strokeBorder(needsYou ? Theme.attention : (isActive ? Theme.line2 : Theme.line), lineWidth: 1)
+        )
+        .overlay {
+            if isActive && !needsYou {
+                // Faint accent ring outside the border.
+                RoundedRectangle(cornerRadius: Self.radius + 1)
+                    .stroke(Theme.accent.opacity(0.14), lineWidth: 1)
+                    .padding(-1)
+                    .allowsHitTesting(false)
+            }
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { store.activateTerminalIfNeeded(terminal.id) })
+    }
+}
+
+private struct PaneHeader: View {
+    @Environment(AppStore.self) private var store
+    let terminal: TerminalSession
+
+    var body: some View {
+        let project = store.project(terminal.projectID)
+        let meta = [project?.name, project?.gitBranch].compactMap { $0 }.joined(separator: " · ")
+
+        HStack(spacing: 8) {
+            StateDot(state: terminal.state)
+            Text(terminal.title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.fg)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if !meta.isEmpty {
+                Text(meta)
+                    .font(Theme.monoSmall)
+                    .foregroundStyle(Theme.faint)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(-1)
+            }
+            StateChip(state: terminal.state)
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                Button { store.split(terminal.id, mode: .splitRight) } label: {
+                    Image(systemName: "rectangle.split.2x1")
+                }
+                .help("Split right")
+                Button { store.split(terminal.id, mode: .splitDown) } label: {
+                    Image(systemName: "rectangle.split.1x2")
+                }
+                .help("Split down")
+                Button { store.detach(terminal.id) } label: {
+                    Image(systemName: "arrow.down.right.square")
+                }
+                .help("Send to background (keeps running)")
+                Button { store.kill(terminal.id) } label: {
+                    Image(systemName: "xmark")
+                }
+                .help("End terminal")
+            }
+            .buttonStyle(IconButtonStyle(size: 24))
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .frame(height: 30)
+    }
+}
+
+/// Mockup `.st`: state label in mono with a soft tinted background.
+private struct StateChip: View {
+    let state: AgentState
+
+    var body: some View {
+        let (fg, bg): (Color, Color) = switch state {
+        case .shell: (Theme.muted, Theme.raise)
+        case .idle: (Theme.idle, Theme.raise)
+        default: (Theme.color(for: state), Theme.color(for: state).opacity(0.13))
+        }
+        Text(state.label)
+            .font(Theme.monoSmall)
+            .foregroundStyle(fg)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 4).fill(bg))
+    }
+}
+
+/// Mockup `.ask`: Claude is waiting on a permission prompt.
+private struct PermissionCard: View {
+    @Environment(AppStore.self) private var store
+    let terminalID: UUID
+    let permission: PermissionRequest?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Claude wants to run")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.attention)
+                .padding(.bottom, 4)
+            Text(permission?.summary ?? permission?.message ?? "a tool")
+                .font(Theme.mono)
+                .foregroundStyle(Theme.fg)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 8)
+            HStack(spacing: 6) {
+                answerButton("1", "Yes", .yes, primary: true)
+                answerButton("2", "Yes, don't ask again", .yesDontAskAgain)
+                answerButton("3", "No, tell Claude", .no)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.attention.opacity(0.13)))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.attention, lineWidth: 1))
+        .padding(.horizontal, 10)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
+    }
+
+    private func answerButton(_ key: String, _ title: String, _ answer: PermissionAnswer,
+                              primary: Bool = false) -> some View {
+        Button { store.answer(terminalID, answer) } label: {
+            HStack(spacing: 5) {
+                Text(key).font(Theme.monoSmall).opacity(0.6)
+                Text(title)
+            }
+        }
+        .buttonStyle(CenterButtonStyle(primary: primary))
+    }
+}
