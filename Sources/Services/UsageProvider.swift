@@ -39,6 +39,13 @@ struct ClaudeOAuthUsageProvider: UsageProvider {
             let (data, response) = try await URLSession.shared.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard status == 200 else {
+                if status == 429 {
+                    let retry = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? 600
+                    let at = Date().addingTimeInterval(max(retry, 300))
+                    UsageBackoff.set(at, for: accountDirectory)
+                    usageLog.error("usage HTTP 429, retry after \(at, privacy: .public)")
+                    return .unavailable("Anthropic rate-limited usage checks. Retrying at \(at.formatted(date: .omitted, time: .shortened)).")
+                }
                 usageLog.error("usage HTTP \(status, privacy: .public): \(String(decoding: data.prefix(200), as: UTF8.self), privacy: .public)")
                 return .unavailable(status == 401
                     ? "Sign-in expired. Run claude in a terminal to refresh it."
@@ -101,4 +108,18 @@ struct ClaudeOAuthUsageProvider: UsageProvider {
         }
         return .success(token)
     }
+}
+
+/// When the next usage request for an account may be sent. Kept in UserDefaults so relaunching the app
+/// doesn't add requests: the endpoint is rate-limited per account, and every running `claude` also polls it.
+enum UsageBackoff {
+    static let interval: TimeInterval = 280  // just under the 5-minute refresh timer
+
+    private static func key(_ dir: URL) -> String { "usage.nextAllowed." + dir.standardizedFileURL.path }
+
+    static func nextAllowed(for dir: URL) -> Date? { UserDefaults.standard.object(forKey: key(dir)) as? Date }
+
+    static func set(_ date: Date, for dir: URL) { UserDefaults.standard.set(date, forKey: key(dir)) }
+
+    static func canRequest(_ dir: URL) -> Bool { (nextAllowed(for: dir) ?? .distantPast) <= .now }
 }

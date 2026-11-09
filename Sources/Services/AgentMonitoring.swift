@@ -81,6 +81,14 @@ enum AgentMonitoring {
         for dir in accounts {
             let key = dir.standardizedFileURL.path
             if store.usage[key] == nil, let cached = cachedUsage(key) { store.usage[key] = .loaded(cached) }
+            guard UsageBackoff.canRequest(dir) else {
+                if store.usage[key] == nil, let at = UsageBackoff.nextAllowed(for: dir) {
+                    store.usage[key] = .unavailable("Waiting to check usage again at \(at.formatted(date: .omitted, time: .shortened)).")
+                }
+                continue
+            }
+            // Space requests out even when they succeed (a 429 sets a longer wait in the provider).
+            UsageBackoff.set(Date().addingTimeInterval(UsageBackoff.interval), for: dir)
             let result = await usageProvider.loadUsage(accountDirectory: dir)
             switch result {
             case .loaded(let snapshot):

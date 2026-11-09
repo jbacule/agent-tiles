@@ -4,6 +4,9 @@ import SwiftUI
 struct WindowRoot: View {
     @Binding var profileID: UUID
     @Environment(AppStore.self) private var store
+    @Environment(\.openWindow) private var openWindow
+    /// Saved windows are reopened once per launch.
+    @MainActor private static var reopened = false
     @State private var context: WindowContext?
 
     var body: some View {
@@ -28,9 +31,19 @@ struct WindowRoot: View {
             profileID = id
             store.profilesWithOpenWindow.insert(id)
             store.lastProfileID = id
+            reopenSavedWindows(except: id)
         }
         .onDisappear {
             if let id = context?.profileID { store.profilesWithOpenWindow.remove(id) }
+        }
+    }
+
+    /// Bring back a window for every profile that had one when the app last quit.
+    private func reopenSavedWindows(except id: UUID) {
+        guard !Self.reopened else { return }
+        Self.reopened = true
+        for other in WorkspacePersistence.windowsToReopen where other != id {
+            openWindow(value: other)
         }
     }
 }

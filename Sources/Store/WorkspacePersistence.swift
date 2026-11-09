@@ -30,6 +30,10 @@ struct SavedTab: Codable, Hashable {
 struct SavedState: Codable, Hashable {
     var workspaces: [UUID: [SavedTab]] = [:]
     var lastProfileID: UUID?
+    /// Terminals running in the background (in no tab), per profile. Optional: added after the first release.
+    var background: [UUID: [SavedTerminal]]?
+    /// Profiles that had a window open, so each gets its window back.
+    var openWindows: [UUID]?
 }
 
 @MainActor
@@ -37,6 +41,11 @@ enum WorkspacePersistence {
     private static var timer: Timer?
     private static var lastWritten: Data?
     private static var observer: Any?
+    /// Profiles to reopen windows for, read at launch (see `WindowRoot`).
+    static private(set) var windowsToReopen: [UUID] = []
+    /// Last non-empty set of open-window profiles. While the app quits, windows close before the final
+    /// save, so an empty set then must not erase it.
+    private static var lastOpenWindows: [UUID] = []
 
     static var url: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -50,6 +59,8 @@ enum WorkspacePersistence {
         if let data = try? Data(contentsOf: url), let state = try? JSONDecoder().decode(SavedState.self, from: data) {
             restore(state, into: store)
             lastWritten = data
+            windowsToReopen = (state.openWindows ?? []).filter { store.profile($0) != nil }
+            lastOpenWindows = windowsToReopen
         }
         let t = Timer(timeInterval: 3, repeats: true) { _ in MainActor.assumeIsolated { save(store) } }
         RunLoop.main.add(t, forMode: .common)
@@ -70,6 +81,15 @@ enum WorkspacePersistence {
 
     static func snapshot(of store: AppStore) -> SavedState {
         var state = SavedState(lastProfileID: store.lastProfileID)
+        let open = store.profiles.map(\.id).filter { store.profilesWithOpenWindow.contains($0) }
+        if !open.isEmpty { lastOpenWindows = open }
+        state.openWindows = lastOpenWindows
+        var background: [UUID: [SavedTerminal]] = [:]
+        for terminal in store.terminals.values.sorted(by: { $0.updatedAt < $1.updatedAt })
+        where store.isBackground(terminal.id) {
+            background[terminal.profileID, default: []].append(saved(terminal))
+        }
+        if !background.isEmpty { state.background = background }
         for profile in store.profiles {
             let ws = store.workspace(profile.id)
             let tabs: [SavedTab] = ws.tabs.compactMap { tab in
@@ -87,8 +107,7 @@ enum WorkspacePersistence {
         switch node {
         case .pane(let id):
             guard let t = store.terminals[id] else { return nil }
-            return .pane(SavedTerminal(projectID: t.projectID, title: t.title,
-                                       claudeSessionID: t.claudeSessionID, workingDirectory: t.workingDirectory))
+            return .pane(saved(t))
         case .split(_, let axis, let ratio, let a, let b):
             switch (save(a, store), save(b, store)) {
             case (let x?, let y?): return .split(axis: axis, ratio: ratio, first: x, second: y)
@@ -97,6 +116,11 @@ enum WorkspacePersistence {
             default: return nil
             }
         }
+    }
+
+    private static func saved(_ t: TerminalSession) -> SavedTerminal {
+        SavedTerminal(projectID: t.projectID, title: t.title,
+                      claudeSessionID: t.claudeSessionID, workingDirectory: t.workingDirectory)
     }
 
     // MARK: Restore
@@ -117,12 +141,28 @@ enum WorkspacePersistence {
             }
             if !ws.tabs.isEmpty { store.workspaces[profileID] = ws }
         }
+        // Background terminals: started again, but not placed in a tab.
+        for (profileID, terminals) in state.background ?? [:] where store.profile(profileID) != nil {
+            for saved in terminals { _ = start(saved, profileID: profileID, store) }
+        }
     }
 
     private static func restore(_ node: SavedNode, profileID: UUID, _ store: AppStore) -> PaneNode? {
         switch node {
         case .pane(let saved):
-            // Skip terminals whose project was removed or moved to another profile.
+            return start(saved, profileID: profileID, store).map { .pane(terminalID: $0) }
+        case .split(let axis, let ratio, let a, let b):
+            switch (restore(a, profileID: profileID, store), restore(b, profileID: profileID, store)) {
+            case (let x?, let y?): return .split(id: UUID(), axis: axis, ratio: ratio, first: x, second: y)
+            case (let x?, nil): return x
+            case (nil, let y?): return y
+            default: return nil
+            }
+        }
+    }
+
+    /// Start a saved terminal; nil if its project was removed or moved to another profile.
+    private static func start(_ saved: SavedTerminal, profileID: UUID, _ store: AppStore) -> UUID? {
             guard let project = store.project(saved.projectID), project.profileID == profileID else { return nil }
             let terminal = TerminalSession(
                 profileID: profileID, projectID: project.id, claudeSessionID: saved.claudeSessionID,
@@ -132,14 +172,6 @@ enum WorkspacePersistence {
                 launchCommand: saved.claudeSessionID.map { ["claude", "--resume", $0] })
             store.terminals[terminal.id] = terminal
             store.backend?.start(terminal)
-            return .pane(terminalID: terminal.id)
-        case .split(let axis, let ratio, let a, let b):
-            switch (restore(a, profileID: profileID, store), restore(b, profileID: profileID, store)) {
-            case (let x?, let y?): return .split(id: UUID(), axis: axis, ratio: ratio, first: x, second: y)
-            case (let x?, nil): return x
-            case (nil, let y?): return y
-            default: return nil
-            }
-        }
+            return terminal.id
     }
 }

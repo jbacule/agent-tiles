@@ -34,14 +34,21 @@ struct AgentTilesApp: App {
 @Observable
 final class WindowContext {
     var profileID: UUID
-    var showInspector = true
-    var showSidebar = true
+    // Panel visibility and agents scope are remembered (the last change becomes the default for windows).
+    var showInspector = UserDefaults.standard.object(forKey: "window.showInspector") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showInspector, forKey: "window.showInspector") }
+    }
+    var showSidebar = UserDefaults.standard.object(forKey: "window.showSidebar") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showSidebar, forKey: "window.showSidebar") }
+    }
     /// The ⌘K search palette is open.
     var showPalette = false
     /// A sheet the sidebar should present ("addFolder" / "newProfile"), requested from elsewhere (the palette).
     var requestedSheet: String?
     /// Inspector shows agents for this profile only, or all profiles.
-    var inspectorShowsAllProfiles = false
+    var inspectorShowsAllProfiles = UserDefaults.standard.bool(forKey: "window.inspectorAllProfiles") {
+        didSet { UserDefaults.standard.set(inspectorShowsAllProfiles, forKey: "window.inspectorAllProfiles") }
+    }
 
     init(profileID: UUID) { self.profileID = profileID }
 }
