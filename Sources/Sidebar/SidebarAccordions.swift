@@ -96,17 +96,37 @@ struct SidebarEmptyLine: View {
 
 struct ArtifactsSection: View {
     @Environment(AppStore.self) private var store
+    @Environment(WindowContext.self) private var context
     @AppStorage("sidebar.artifacts.collapsed") private var collapsed = false
 
     var body: some View {
+        // Artifacts of this window's profile's Claude account.
+        let status = store.artifacts[store.claudeDirectory(forProfile: context.profileID).standardizedFileURL.path]
+        let items: [ArtifactItem] = { if case .loaded(let list) = status { return list }; return [] }()
+
         SidebarAccordion(title: "Artifacts", isCollapsed: $collapsed) {
-            Text("\(store.artifacts.count)")
+            if case .loaded = status { Text("\(items.count)") }
         } content: {
-            if store.artifacts.isEmpty {
-                SidebarEmptyLine(text: "Not connected yet")
-                    .help("Artifacts live in your claude.ai account. Agent Tiles can't read them yet.")
+            if case .unavailable = status {
+                SidebarItemRow(systemImage: "safari", title: "Open on claude.ai") {
+                    Text("your artifact gallery")
+                } actions: { EmptyView() }
+                .help("Opens claude.ai/code/artifacts in your browser")
+                .onTapGesture { NSWorkspace.shared.open(ClaudeArtifactLinks.gallery) }
+                SidebarItemRow(systemImage: "terminal", title: "Browse with /artifacts") {
+                    Text(firstProject == nil ? "add a project first" : "opens in a new tab")
+                } actions: { EmptyView() }
+                .opacity(firstProject == nil ? 0.5 : 1)
+                .help("Runs claude /artifacts in a new terminal tab")
+                .onTapGesture {
+                    if let project = firstProject { store.newClaude(in: project, prompt: "/artifacts", mode: .newTab) }
+                }
+            } else if status == nil {
+                SidebarEmptyLine(text: "Loading…")
+            } else if items.isEmpty {
+                SidebarEmptyLine(text: "No artifacts yet")
             } else {
-                ForEach(store.artifacts) { artifact in
+                ForEach(items) { artifact in
                     SidebarItemRow(systemImage: icon(for: artifact.kind), title: artifact.title) {
                         Text("\(artifact.kind) · \(RelativeTime.short(artifact.updatedAt))")
                     } actions: {
@@ -128,6 +148,12 @@ struct ArtifactsSection: View {
                 }
             }
         }
+    }
+
+    /// The active terminal's project, else the profile's first project.
+    private var firstProject: UUID? {
+        store.workspace(context.profileID).activeTerminalID.flatMap { store.terminals[$0]?.projectID }
+            ?? store.projects(in: context.profileID).first?.id
     }
 
     private func icon(for kind: String) -> String {

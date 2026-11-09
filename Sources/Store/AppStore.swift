@@ -22,7 +22,8 @@ final class AppStore {
     var sessions: [ClaudeSession] = []
     var terminals: [UUID: TerminalSession] = [:]
     var workspaces: [UUID: Workspace] = [:]
-    var artifacts: [ArtifactItem] = []
+    /// Artifacts per Claude account folder path (see `ClaudeAccounts`).
+    var artifacts: [String: ArtifactsStatus] = [:]
     var schedules: [ScheduleItem] = []
     /// Usage per Claude account folder path (see `ClaudeAccounts`).
     var usage: [String: UsageStatus] = [:]

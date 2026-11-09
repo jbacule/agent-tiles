@@ -65,10 +65,10 @@ struct ClaudeOAuthUsageProvider: UsageProvider {
         return f.date(from: s)
     }
 
-    private enum TokenResult { case success(String), failure(String) }
+    enum TokenResult { case success(String), failure(String) }
 
     /// The CLI stores `{"claudeAiOauth": {"accessToken": …, "expiresAt": <ms>, …}}` under account = $USER.
-    private static func readAccessToken(service: String) -> TokenResult {
+    static func readAccessToken(service: String) -> TokenResult {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

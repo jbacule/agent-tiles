@@ -144,6 +144,12 @@ struct ScheduleItem: Identifiable, Hashable {
     var prompt: String?
 }
 
+/// Artifacts for one Claude account, or why they couldn't be read.
+enum ArtifactsStatus: Hashable {
+    case loaded([ArtifactItem])
+    case unavailable(String)
+}
+
 /// Usage for one Claude account, or why it couldn't be read.
 enum UsageStatus: Hashable {
     case loaded(UsageSnapshot)
