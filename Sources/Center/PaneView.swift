@@ -53,6 +53,9 @@ private struct PaneHeader: View {
     let terminal: TerminalSession
 
     var body: some View {
+        let tab = store.tab(containing: terminal.id)
+        let paneCount = tab?.layout.terminalIDs.count ?? 1
+        let isMaximized = tab?.maximizedPane == terminal.id
         let project = store.project(terminal.projectID)
         let meta = [project?.name, project?.gitBranch].compactMap { $0 }.joined(separator: " · ")
 
@@ -74,18 +77,13 @@ private struct PaneHeader: View {
             StateChip(state: terminal.state)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                Button { store.split(terminal.id, mode: .splitRight) } label: {
-                    Image(systemName: "rectangle.split.2x1")
+                if isMaximized {
+                    Button { store.toggleMaximized(terminal.id) } label: {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                    }
+                    .help("Restore split (⇧⌘↩)")
                 }
-                .help("Split right")
-                Button { store.split(terminal.id, mode: .splitDown) } label: {
-                    Image(systemName: "rectangle.split.1x2")
-                }
-                .help("Split down")
-                Button { store.detach(terminal.id) } label: {
-                    Image(systemName: "arrow.down.right.square")
-                }
-                .help("Send to background (keeps running)")
+                PaneMenu(terminal: terminal, isMaximized: isMaximized, inSplit: paneCount > 1)
                 Button { store.kill(terminal.id) } label: {
                     Image(systemName: "xmark")
                 }
@@ -97,9 +95,45 @@ private struct PaneHeader: View {
         .padding(.trailing, 4)
         .frame(height: 30)
         .contentShape(Rectangle())
+        .onTapGesture(count: 2) { store.toggleMaximized(terminal.id) }
         // Drag the header to move the pane: onto another pane's edge, a tab, or the end of the tab bar.
         .onDrag { WorkspaceDrag.begin(.pane(terminal.id), profileID: terminal.profileID) }
-        .help("Drag to move this pane")
+        .help("Drag to move · double-click to maximize")
+    }
+}
+
+/// `…` menu in a pane header: split, maximize, move and background actions.
+private struct PaneMenu: View {
+    @Environment(AppStore.self) private var store
+    let terminal: TerminalSession
+    let isMaximized: Bool
+    let inSplit: Bool
+
+    var body: some View {
+        Menu {
+            Button("Split Right", systemImage: "rectangle.split.2x1") { store.split(terminal.id, mode: .splitRight) }
+            Button("Split Down", systemImage: "rectangle.split.1x2") { store.split(terminal.id, mode: .splitDown) }
+            Divider()
+            Button(isMaximized ? "Restore Split" : "Maximize Pane",
+                   systemImage: isMaximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                store.toggleMaximized(terminal.id)
+            }
+            .disabled(!inSplit)
+            Button("Move to New Tab", systemImage: "macwindow.badge.plus") {
+                store.movePaneToNewTab(terminal.id, in: terminal.profileID)
+            }
+            .disabled(!inSplit)
+            Divider()
+            Button("Send to Background", systemImage: "arrow.down.right.square") { store.detach(terminal.id) }
+            Button("End Terminal", systemImage: "xmark", role: .destructive) { store.kill(terminal.id) }
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: 12)).foregroundStyle(Theme.muted)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: 24, height: 24)
+        .help("Pane actions")
     }
 }
 

@@ -125,8 +125,8 @@ enum TabDropIndicator: Equatable {
     case into
 }
 
-/// Drop on a tab: tabs reorder around it; a pane moves into it. Hovering a pane over a tab opens that tab,
-/// so the pane can then be dropped at an exact spot in it.
+/// Drop on a tab: tabs reorder around it; a pane moves into it. Holding a pane or tab over a tab opens it,
+/// so the drag can then land on an exact pane edge in it.
 struct TabDropDelegate: DropDelegate {
     let store: AppStore
     let tabID: UUID
@@ -147,7 +147,9 @@ struct TabDropDelegate: DropDelegate {
     func validateDrop(info: DropInfo) -> Bool { item(info) != nil }
 
     func dropEntered(info: DropInfo) {
-        guard case .pane = item(info), store.workspace(profileID).activeTabID != tabID else { return }
+        // Panes and tabs alike: once this tab opens, the drag can land on one of its pane edges
+        // (a tab then merges into that split).
+        guard item(info) != nil, store.workspace(profileID).activeTabID != tabID else { return }
         switchTask?.cancel()
         let store = store, tabID = tabID, profileID = profileID
         switchTask = Task { @MainActor in

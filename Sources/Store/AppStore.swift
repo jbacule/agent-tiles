@@ -154,6 +154,7 @@ final class AppStore {
            let i = ws.tabs.firstIndex(where: { $0.id == tabID }), ws.tabs[i].layout.contains(active) {
             ws.tabs[i].layout = ws.tabs[i].layout.splitting(active, with: terminalID,
                                                             axis: mode == .splitDown ? .vertical : .horizontal)
+            ws.tabs[i].maximizedTerminalID = nil
         } else {
             let tab = WorkspaceTab(title: title, layout: .pane(terminalID: terminalID))
             ws.tabs.append(tab)

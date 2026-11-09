@@ -12,7 +12,8 @@ Design reference: `docs/design/mockup.html` (open in a browser).
 
 ## Rearranging tabs and panes
 
-- **Tabs:** drag a tab left or right of another tab to reorder it. Drop it on a pane's edge to merge the whole tab into that split.
+- **Tabs:** drag a tab left or right of another tab to reorder it. To merge it into another tab as a split, hold it over that tab until it opens, then drop it on a pane's edge.
+- **Pane menu:** the `…` in a pane header splits it, maximizes it to fill the tab (also double-click the header, or ⇧⌘↩), moves it to a new tab, or sends it to the background.
 - **Panes:** drag a pane by its header. Drop it on another pane's edge to split beside it, or on the middle to swap the two. Drop it on a tab to move it into that tab. Hold it over a tab briefly and that tab opens, so you can drop at an exact edge. Drop it past the last tab to give it its own tab.
 
 ## Build

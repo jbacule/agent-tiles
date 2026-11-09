@@ -24,6 +24,24 @@ extension AppStore {
         if let projectID { newShell(in: projectID, mode: mode) }
     }
 
+    /// Show a pane alone, filling its tab, or restore the split if it already is.
+    func toggleMaximized(_ terminalID: UUID) {
+        guard let t = terminals[terminalID] else { return }
+        var ws = workspace(t.profileID)
+        guard let i = ws.tabs.firstIndex(where: { $0.layout.contains(terminalID) }),
+              ws.tabs[i].layout.terminalIDs.count > 1 else { return }
+        ws.tabs[i].maximizedTerminalID = ws.tabs[i].maximizedPane == terminalID ? nil : terminalID
+        ws.activeTabID = ws.tabs[i].id
+        ws.activeTerminalID = terminalID
+        workspaces[t.profileID] = ws
+    }
+
+    /// The tab holding a terminal (for menu state).
+    func tab(containing terminalID: UUID) -> WorkspaceTab? {
+        guard let t = terminals[terminalID] else { return nil }
+        return workspace(t.profileID).tabs.first { $0.layout.contains(terminalID) }
+    }
+
     /// Make a terminal the active one, without touching state when it already is.
     func activateTerminalIfNeeded(_ terminalID: UUID) {
         guard let t = terminals[terminalID], workspace(t.profileID).activeTerminalID != terminalID,

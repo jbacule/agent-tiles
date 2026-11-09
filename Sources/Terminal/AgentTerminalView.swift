@@ -21,7 +21,13 @@ final class AgentTerminalView: LocalProcessTerminalView {
         font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         optionAsMetaKey = true
         applyTheme()
+        // SwiftTerm always shows a legacy scroller and reserves its width; hide it (the wheel and trackpad
+        // still scroll). The container pushes the reserved strip past its clipped right edge.
+        subviews.compactMap { $0 as? NSScroller }.forEach { $0.isHidden = true }
     }
+
+    /// Width SwiftTerm keeps for its (hidden) scroller at the right of the grid.
+    static let reservedScrollerWidth = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }

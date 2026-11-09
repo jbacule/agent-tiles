@@ -12,7 +12,8 @@ struct WorkspaceView: View {
         VStack(spacing: 0) {
             TabBarView(profileID: profileID, workspace: ws)
             if let tab = ws.activeTab {
-                PaneTreeView(node: tab.layout, tabID: tab.id, profileID: profileID,
+                PaneTreeView(node: tab.maximizedPane.map { .pane(terminalID: $0) } ?? tab.layout,
+                             tabID: tab.id, profileID: profileID,
                              activeTerminalID: ws.activeTerminalID)
                     .id(tab.id)
                     .padding(6)

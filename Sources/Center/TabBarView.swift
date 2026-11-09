@@ -61,18 +61,30 @@ struct TabBarView: View {
                         delegate: TabBarEndDropDelegate(store: store, profileID: profileID, isTargeted: $endTargeted))
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
 
-            HStack(spacing: 2) {
-                Button { store.newShell(inProfile: profileID, mode: .splitRight) } label: {
-                    Image(systemName: "rectangle.split.2x1")
+            Menu {
+                Button("Split Right", systemImage: "rectangle.split.2x1") {
+                    store.newShell(inProfile: profileID, mode: .splitRight)
                 }
-                .help("Split active pane right")
-                Button { store.newShell(inProfile: profileID, mode: .splitDown) } label: {
-                    Image(systemName: "rectangle.split.1x2")
+                .disabled(!canCreate)
+                Button("Split Down", systemImage: "rectangle.split.1x2") {
+                    store.newShell(inProfile: profileID, mode: .splitDown)
                 }
-                .help("Split active pane down")
+                .disabled(!canCreate)
+                Divider()
+                let maximized = workspace.activeTab?.maximizedPane != nil
+                Button(maximized ? "Restore Split" : "Maximize Pane",
+                       systemImage: maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                    if let id = workspace.activeTerminalID { store.toggleMaximized(id) }
+                }
+                .disabled((workspace.activeTab?.layout.terminalIDs.count ?? 0) < 2)
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 13)).foregroundStyle(Theme.muted)
             }
-            .buttonStyle(IconButtonStyle(size: 28))
-            .disabled(!canCreate)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .frame(width: 28, height: 28)
+            .help("Tab actions")
             .padding(.horizontal, 6)
             .frame(maxHeight: .infinity)
             .overlay(alignment: .leading) { Theme.line.frame(width: 1) }

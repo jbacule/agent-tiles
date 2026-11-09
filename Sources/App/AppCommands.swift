@@ -12,6 +12,10 @@ struct AppCommands: Commands {
                 .keyboardShortcut("d")
             Button("Split Down") { newShell(.splitDown) }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
+            Button("Maximize or Restore Pane") {
+                if let id = activeTerminal { store.toggleMaximized(id) }
+            }
+            .keyboardShortcut(.return, modifiers: [.command, .shift])
             Divider()
             Button("Send Pane to Background") {
                 if let id = activeTerminal { store.detach(id) }

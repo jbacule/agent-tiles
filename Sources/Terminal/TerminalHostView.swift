@@ -41,6 +41,8 @@ final class TerminalContainerView: NSView {
         Self.nextGeneration += 1
         generation = Self.nextGeneration
         super.init(frame: frameRect)
+        // The terminal view extends past the right edge to hide SwiftTerm's reserved scroller strip.
+        clipsToBounds = true
     }
 
     @available(*, unavailable)
@@ -111,7 +113,9 @@ final class TerminalContainerView: NSView {
 
     private func layoutTerminal() {
         guard let view = terminalView, view.superview === self else { return }
-        let frame = bounds.insetBy(dx: inset.width, dy: inset.height)
+        var frame = bounds.insetBy(dx: inset.width, dy: inset.height)
+        // The grid ends `inset` from the right edge; the reserved scroller strip lies beyond it, clipped.
+        frame.size.width += AgentTerminalView.reservedScrollerWidth
         if view.frame != frame, frame.width > 0, frame.height > 0 { view.frame = frame }
     }
 

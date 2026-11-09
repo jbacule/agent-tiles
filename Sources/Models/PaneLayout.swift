@@ -114,6 +114,13 @@ struct WorkspaceTab: Identifiable, Hashable {
     var id: UUID = UUID()
     var title: String
     var layout: PaneNode
+    /// A pane shown alone, filling the tab, until restored. Ignored unless it is in a split of this tab.
+    var maximizedTerminalID: UUID?
+
+    /// The pane currently filling the tab, if any.
+    var maximizedPane: UUID? {
+        maximizedTerminalID.flatMap { layout.contains($0) && layout.terminalIDs.count > 1 ? $0 : nil }
+    }
 }
 
 /// Per-profile tabs and focus.

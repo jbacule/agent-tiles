@@ -83,8 +83,11 @@ extension AppStore {
         }
     }
 
+    /// Focus the moved terminal; its tab shows all panes again so the result of the move is visible.
     private func focus(_ terminalID: UUID, in ws: inout Workspace) {
-        ws.activeTabID = ws.tabs.first { $0.layout.contains(terminalID) }?.id
+        let i = ws.tabs.firstIndex { $0.layout.contains(terminalID) }
+        if let i { ws.tabs[i].maximizedTerminalID = nil }
+        ws.activeTabID = i.map { ws.tabs[$0].id }
         ws.activeTerminalID = terminalID
     }
 }

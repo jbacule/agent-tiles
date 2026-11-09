@@ -25,6 +25,9 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             }
             window.toolbarStyle = .unifiedCompact
             window.titlebarSeparatorStyle = .none
+            // Otherwise any press in the title-bar band (the tab bar) moves the window, which hijacks
+            // tab drags. The window is moved only from the empty areas that use `WindowDragGesture`.
+            window.isMovable = false
         }
     }
 }
