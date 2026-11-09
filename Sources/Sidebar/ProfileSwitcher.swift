@@ -105,7 +105,7 @@ private struct ProfileMenu: View {
                                         action: onProfileSettings), action: onProfileSettings)
             ThemedMenuRow(item: .button("New Profile…", icon: "plus", shortcut: .newProfile,
                                         action: onNewProfile), action: onNewProfile)
-            Text("⌥-click or right-click a profile to open it in its own window")
+            Text("⌥-click a profile to open it in its own window")
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.faint)
                 .fixedSize(horizontal: false, vertical: true)
@@ -170,12 +170,6 @@ private struct ProfileMenuRow: View {
         .onHover { hovering = $0 }
         .onTapGesture {
             if NSEvent.modifierFlags.contains(.option), !isCurrent { openInWindow() } else { select() }
-        }
-        .contextMenu {
-            Button(hasWindow ? "Show Window" : "Switch to \(profile.name)", action: select)
-                .disabled(isCurrent)
-            Button("Open in New Window", action: openInWindow)
-                .disabled(isCurrent || hasWindow)
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)

@@ -138,15 +138,23 @@ private struct ProjectRow: View {
         .onTapGesture {
             withAnimation(.easeOut(duration: 0.15)) { store.toggleExpanded(project.id) }
         }
-        .contextMenu {
-            Button("New Claude Session") { store.newClaude(in: project.id, mode: .newTab) }
-            Button("New Terminal") { store.newShell(in: project.id, mode: .newTab) }
-            Divider()
-            Button("Reveal in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
-            }
-            Divider()
-            Button("Remove from Profile", role: .destructive) { store.removeProject(project.id) }
+        .themedContextMenu {
+            [
+                .button("New Claude Session", icon: "sparkle", shortcut: .newClaudeSession) {
+                    store.newClaude(in: project.id, mode: .newTab)
+                },
+                .button("New Terminal", icon: "apple.terminal", shortcut: .newTerminalTab) {
+                    store.newShell(in: project.id, mode: .newTab)
+                },
+                .divider,
+                .button("Reveal in Finder", icon: "folder", shortcut: .revealInFinder) {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
+                },
+                .divider,
+                .button("Remove from Profile", icon: "minus.circle", destructive: true) {
+                    store.removeProject(project.id)
+                },
+            ]
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(project.name), \(count) sessions")
@@ -276,16 +284,20 @@ struct SessionRow: View {
         .onHover { hovering = $0 }
         .onTapGesture { store.open(session, mode: .newTab) }
         .help(session.title)
-        .contextMenu {
-            Button("Open in New Tab") { store.open(session, mode: .newTab) }
-            Button("Open in Split Right") { store.open(session, mode: .splitRight) }
-            Button("Open in Split Down") { store.open(session, mode: .splitDown) }
-            Divider()
-            Button(store.isPinned(session) ? "Unpin" : "Pin") { store.togglePin(session) }
-            Button("Copy Session ID") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(session.id, forType: .string)
-            }
+        .themedContextMenu {
+            [
+                .button("Open in New Tab", icon: "plus.rectangle") { store.open(session, mode: .newTab) },
+                .button("Open in Split Right", icon: "rectangle.split.2x1") { store.open(session, mode: .splitRight) },
+                .button("Open in Split Down", icon: "rectangle.split.1x2") { store.open(session, mode: .splitDown) },
+                .divider,
+                .button(store.isPinned(session) ? "Unpin" : "Pin", icon: store.isPinned(session) ? "pin.slash" : "pin") {
+                    store.togglePin(session)
+                },
+                .button("Copy Session ID", icon: "doc.on.doc") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(session.id, forType: .string)
+                },
+            ]
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(session.title)

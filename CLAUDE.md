@@ -1,0 +1,27 @@
+# Agent Tiles
+
+Native macOS app (SwiftUI + AppKit, SwiftTerm). Build steps and folder layout are in `README.md`; architecture is in `docs/ARCHITECTURE.md`.
+
+## UI design pattern
+
+Every surface uses the app's own dark-first look, never stock macOS chrome. Before adding UI, reuse what exists:
+
+- **Colors and type:** only `Theme` tokens (`Sources/Theme/Theme.swift`, plus `Theme.accentSoft` / `attentionSoft`). No hard-coded colors or system colors like `.secondary`.
+- **Menus and dropdowns:** never `Menu`, `.contextMenu`, `Picker(.menu)`, `NSMenu` or `.popover`. Use `Sources/Theme/ThemedPopup.swift`:
+  - `ThemedMenu(items:) { EllipsisMenuLabel() }` for `…` and other button menus.
+  - `.themedContextMenu { [...] }` for right-click (and ⌃-click) menus.
+  - `ThemedDropdown` for a choice inside a form or sheet.
+  - `.themedPopup(isPresented:)` with `ThemedMenuRow` / `MenuDivider` for custom content (see `ProfileSwitcher`).
+  - Build items with `.button(title, icon:, shortcut:, destructive:, disabled:, checked:)` and `.divider`. Pass `shortcut:` so the row shows the user's current key binding. Destructive actions go last, after a divider.
+  - Don't open a themed popup from inside another one. The inner popup takes focus and closes the outer one.
+  - The app's top menu bar (`AppCommands`) stays native.
+- **Windows:** hidden title bar via `WindowChromeConfigurator`. The top band is `WindowChrome.topBarHeight` (38pt) and is shared with the traffic lights. Drag areas use `WindowDragGesture`.
+- **Layout:** sidebar-style lists sit on `Theme.panel`, main content on `Theme.bg`, and cards on `Theme.pane` with a `Theme.line` border. Sections are titled with `SectionLabel`. Rows use `.hoverRow(hovering, selected:)`.
+- **Controls:** `SidebarButtonStyle` (and `primary:`) for buttons, `SidebarIconButton` for small icon buttons, and `SheetChrome` / `SheetField` / `SheetTextField` for sheets.
+- **Settings:** add a page by adding a case to `SettingsView.Section`. It appears in the left section list.
+
+## Workflow
+
+- Edit `project.yml`, not the generated `.xcodeproj`, then run `xcodegen generate`.
+- The app icon is drawn by `scripts/make-icon.swift`. Re-run it after changing the design.
+- Commit and push finished changes to `main` without asking, but stage only that change's files. Other sessions often have work in progress in this repo.

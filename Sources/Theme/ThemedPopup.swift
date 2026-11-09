@@ -14,6 +14,57 @@ extension View {
         background(PopupAnchor(isPresented: isPresented, alignment: alignment,
                                content: { AnyView(PopupCard(content: content)) }))
     }
+
+    /// Right-click (or ⌃-click) menu in the themed style, opened at the pointer. Replaces `.contextMenu`.
+    func themedContextMenu(_ items: @escaping () -> [ThemedMenuItem]) -> some View {
+        modifier(ThemedContextMenu(items: items))
+    }
+}
+
+private struct ThemedContextMenu: ViewModifier {
+    let items: () -> [ThemedMenuItem]
+    /// Where the menu opens, in screen coordinates; nil when closed.
+    @State private var point: NSPoint?
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(RightClickCatcher { point = $0 })
+            .background(PopupAnchor(
+                isPresented: Binding(get: { point != nil }, set: { if !$0 { point = nil } }),
+                alignment: .leading, point: point,
+                content: { AnyView(PopupCard {
+                    ThemedMenuList(items: items(), minWidth: 190, dismiss: { point = nil })
+                }) }))
+    }
+}
+
+/// Transparent overlay that takes only right-clicks and ⌃-clicks; every other event (left clicks, drags,
+/// hover) passes through to the view underneath.
+private struct RightClickCatcher: NSViewRepresentable {
+    let onRightClick: (NSPoint) -> Void
+
+    func makeNSView(context: Context) -> CatcherView { CatcherView() }
+    func updateNSView(_ view: CatcherView, context: Context) { view.onRightClick = onRightClick }
+
+    final class CatcherView: NSView {
+        var onRightClick: (NSPoint) -> Void = { _ in }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent else { return nil }
+            let isContextClick = event.type == .rightMouseDown
+                || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+            return isContextClick ? super.hitTest(point) : nil
+        }
+
+        override func rightMouseDown(with event: NSEvent) { open(event) }
+        override func mouseDown(with event: NSEvent) { open(event) }   // Only ⌃-clicks get here.
+        override func menu(for event: NSEvent) -> NSMenu? { nil }
+
+        private func open(_ event: NSEvent) {
+            guard let window else { return }
+            onRightClick(window.convertPoint(toScreen: event.locationInWindow))
+        }
+    }
 }
 
 /// The card every popup sits in.
@@ -35,6 +86,8 @@ private struct PopupCard<Content: View>: View {
 private struct PopupAnchor: NSViewRepresentable {
     @Binding var isPresented: Bool
     var alignment: HorizontalAlignment
+    /// Open at this screen point (context menus) instead of below the anchor view.
+    var point: NSPoint? = nil
     var content: () -> AnyView
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -46,14 +99,15 @@ private struct PopupAnchor: NSViewRepresentable {
         if isPresented {
             // A click on the trigger while open first closes the popup (focus leaves the panel), then the
             // trigger's action reopens it. Treat that as "close".
-            if c.panel == nil, let closed = c.closedAt, Date().timeIntervalSince(closed) < 0.3 {
+            if point == nil, c.panel == nil, let closed = c.closedAt, Date().timeIntervalSince(closed) < 0.3 {
                 DispatchQueue.main.async { isPresented = false }
                 return
             }
-            if let panel = c.panel {
+            if let panel = c.panel, c.shownAt == point {
                 panel.host.rootView = content()
             } else {
-                c.show(content(), below: view, alignment: alignment)
+                c.close()
+                c.show(content(), below: view, at: point, alignment: alignment)
             }
         } else {
             c.close()
@@ -65,16 +119,18 @@ private struct PopupAnchor: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         var panel: PopupPanel?
+        var shownAt: NSPoint?
         var closedAt: Date?
         var onClose: () -> Void = {}
         private var observers: [NSObjectProtocol] = []
         private var keyMonitor: Any?
 
-        func show(_ root: AnyView, below anchor: NSView, alignment: HorizontalAlignment) {
+        func show(_ root: AnyView, below anchor: NSView, at point: NSPoint?, alignment: HorizontalAlignment) {
             guard let window = anchor.window else { return }
             let panel = PopupPanel(root: root)
             let size = panel.host.fittingSize
-            let rect = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+            let rect = point.map { NSRect(origin: $0, size: .zero).offsetBy(dx: 0, dy: 4) }
+                ?? window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
             let inset: CGFloat = 10   // Matches PopupCard's shadow padding.
             var x = alignment == .trailing ? rect.maxX - size.width + inset : rect.minX - inset
             var y = rect.minY - size.height + inset - 4
@@ -86,6 +142,7 @@ private struct PopupAnchor: NSViewRepresentable {
             window.addChildWindow(panel, ordered: .above)
             panel.makeKeyAndOrderFront(nil)
             self.panel = panel
+            shownAt = point
 
             observers.append(NotificationCenter.default.addObserver(
                 forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
@@ -112,6 +169,7 @@ private struct PopupAnchor: NSViewRepresentable {
             keyMonitor = nil
             guard let panel else { return }
             self.panel = nil
+            shownAt = nil
             let parent = panel.parent
             parent?.removeChildWindow(panel)
             panel.orderOut(nil)
