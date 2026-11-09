@@ -60,9 +60,10 @@ enum AgentMonitoring {
     /// Reload usage, artifacts and schedules from their providers.
     static func loadProviders() async {
         guard let store else { return }
-        await refreshUsage()
-        store.artifacts = await artifactProvider.loadArtifacts()
+        // Local sources first: usage may wait on a keychain prompt.
         store.schedules = await scheduleProvider.loadSchedules()
+        store.artifacts = await artifactProvider.loadArtifacts()
+        await refreshUsage()
     }
 
     /// A plain shell started Claude: track it as an agent, titled from its session when known.

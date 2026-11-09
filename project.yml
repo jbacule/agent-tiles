@@ -13,8 +13,12 @@ settings:
     SWIFT_VERSION: "5.0"
     MACOSX_DEPLOYMENT_TARGET: "15.0"
     ENABLE_HARDENED_RUNTIME: NO
-    CODE_SIGN_STYLE: Automatic
-    CODE_SIGN_IDENTITY: "-"
+    # Signed with a stable Apple Development identity so macOS keychain "Always Allow" survives rebuilds
+    # (ad-hoc signatures change every build). No provisioning profile is needed: no restricted entitlements.
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "Apple Development"
+    DEVELOPMENT_TEAM: MT8UXYG3FR
+    PROVISIONING_PROFILE_SPECIFIER: ""
 targets:
   AgentTiles:
     type: application

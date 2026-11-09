@@ -95,6 +95,12 @@ final class PTYBackend: NSObject, TerminalBackend {
 
     private static func environment(for id: UUID, claudeDirectory: URL) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
+        // If Agent Tiles was launched from inside a Claude Code session it inherits that session's
+        // variables (CLAUDECODE, CLAUDE_CODE_*, tokens…). Passed on, they make `claude` in our terminals
+        // think it is a child session. Terminals start clean; the login shell re-reads the user's rc files.
+        for key in env.keys where key.hasPrefix("CLAUDE") || key == "ANTHROPIC_BASE_URL" {
+            env[key] = nil
+        }
         // The profile's Claude account. Unset for the default ~/.claude, as the CLI expects.
         env["CLAUDE_CONFIG_DIR"] = ClaudeAccounts.environmentValue(for: claudeDirectory)
         env["TERM"] = "xterm-256color"

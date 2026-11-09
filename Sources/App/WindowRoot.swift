@@ -37,32 +37,127 @@ private struct WindowContent: View {
     @Environment(AppStore.self) private var store
     @Environment(WindowContext.self) private var context
 
-    var body: some View {
-        @Bindable var context = context
-        let profile = store.profile(context.profileID)
-        let columns = Binding<NavigationSplitViewVisibility>(
-            get: { context.showSidebar ? .all : .detailOnly },
-            set: { context.showSidebar = $0 != .detailOnly })
+    /// Persisted across windows and launches. Clamped on read, so a stale value can't break the layout.
+    @AppStorage("layout.sidebarWidth") private var sidebarWidth = Double(ColumnLimits.sidebar.ideal)
+    @AppStorage("layout.inspectorWidth") private var inspectorWidth = Double(ColumnLimits.inspector.ideal)
 
-        NavigationSplitView(columnVisibility: columns) {
-            SidebarView()
-                .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 340)
-                .toolbar(removing: .sidebarToggle)
-        } detail: {
-            VStack(spacing: 0) {
-                WorkspaceView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                StatusBarView()
+    var body: some View {
+        let profile = store.profile(context.profileID)
+
+        GeometryReader { geo in
+            let total = geo.size.width
+            let sidebarW = context.showSidebar
+                ? ColumnLimits.sidebar.clamp(sidebarWidth, room: total - shownInspectorWidth) : 0
+            let inspectorW = context.showInspector
+                ? ColumnLimits.inspector.clamp(inspectorWidth, room: total - sidebarW) : 0
+
+            HStack(spacing: 0) {
+                if context.showSidebar {
+                    SidebarView()
+                        .frame(width: sidebarW)
+                        .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
+                        .transition(.move(edge: .leading))
+                }
+                VStack(spacing: 0) {
+                    WorkspaceView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    StatusBarView()
+                }
+                .frame(maxWidth: .infinity)
+                .background(Theme.bg)
+                if context.showInspector {
+                    InspectorView()
+                        .frame(width: inspectorW)
+                        .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
+                        .transition(.move(edge: .trailing))
+                }
             }
-            .background(Theme.bg)
-            .inspector(isPresented: $context.showInspector) {
-                InspectorView()
-                    .inspectorColumnWidth(min: 240, ideal: 284, max: 380)
+            // Handles sit above everything (including the terminals' AppKit views) so they always get the drag.
+            .overlay(alignment: .leading) {
+                if context.showSidebar {
+                    ColumnResizeHandle(width: sidebarW, limits: ColumnLimits.sidebar,
+                                       room: total - inspectorW, edge: .trailing) { sidebarWidth = $0 }
+                        .offset(x: sidebarW - ColumnResizeHandle.hitWidth / 2)
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if context.showInspector {
+                    ColumnResizeHandle(width: inspectorW, limits: ColumnLimits.inspector,
+                                       room: total - sidebarW, edge: .leading) { inspectorWidth = $0 }
+                        .offset(x: -(inspectorW - ColumnResizeHandle.hitWidth / 2))
+                }
             }
         }
+        .animation(.easeInOut(duration: 0.2), value: context.showInspector)
+        // Run under the hidden title bar so the tab bar, sidebar toggle and agents header share the
+        // traffic lights' row (see WindowChromeConfigurator).
+        .ignoresSafeArea(.container, edges: .top)
+        .background(WindowChromeConfigurator())
         // The title bar is hidden (see AgentTilesApp); this title only names the window in
         // Mission Control and the Window menu.
         .navigationTitle("Agent Tiles — \(profile?.name ?? "")")
+    }
+
+    private var shownInspectorWidth: CGFloat {
+        context.showInspector ? ColumnLimits.inspector.clamp(inspectorWidth, room: .infinity) : 0
+    }
+}
+
+/// Min / default / max widths for the side columns. The terminals always keep at least `minCenter`.
+struct ColumnLimits {
+    let min: CGFloat
+    let ideal: CGFloat
+    let max: CGFloat
+
+    static let sidebar = ColumnLimits(min: 200, ideal: 250, max: 420)
+    static let inspector = ColumnLimits(min: 240, ideal: 284, max: 480)
+    /// Narrowest the center (terminals) column may get from dragging a side column.
+    static let minCenter: CGFloat = 360
+
+    /// `room` is the window width minus the other side column.
+    func clamp(_ value: Double, room: CGFloat) -> CGFloat {
+        let upper = Swift.max(min, Swift.min(max, room - Self.minCenter))
+        return Swift.min(Swift.max(CGFloat(value), min), upper)
+    }
+}
+
+/// Invisible drag strip over a column divider. Double-click resets the column to its default width.
+private struct ColumnResizeHandle: View {
+    static let hitWidth: CGFloat = 8
+
+    let width: CGFloat
+    let limits: ColumnLimits
+    let room: CGFloat
+    /// Which edge of its column the handle sits on; dragging toward the center shrinks the column.
+    let edge: HorizontalEdge
+    let onChange: (Double) -> Void
+
+    @State private var startWidth: CGFloat?
+    @State private var hovering = false
+
+    var body: some View {
+        Rectangle()
+            .fill(Theme.accent.opacity(hovering || startWidth != nil ? 0.6 : 0))
+            .frame(width: 2)
+            .frame(width: Self.hitWidth)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .pointerStyle(.columnResize)
+            .onHover { inside in
+                withAnimation(.easeOut(duration: 0.12)) { hovering = inside }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { drag in
+                        let start = startWidth ?? width
+                        if startWidth == nil { startWidth = width }
+                        let delta = edge == .trailing ? drag.translation.width : -drag.translation.width
+                        onChange(Double(limits.clamp(Double(start + delta), room: room)))
+                    }
+                    .onEnded { _ in startWidth = nil }
+            )
+            .onTapGesture(count: 2) { onChange(Double(limits.ideal)) }
+            .help("Drag to resize · double-click to reset")
     }
 }
 
