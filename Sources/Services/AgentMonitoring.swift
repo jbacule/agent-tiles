@@ -158,7 +158,19 @@ enum AgentMonitoring {
 
         switch event.name {
         case "SessionStart":
-            if terminal.claudeSessionID == nil, let sid = event.sessionID { terminal.claudeSessionID = sid }
+            // `/clear` and `/resume` start a different session in the same pane: follow it, so the pane's
+            // title and state belong to the session it is actually running.
+            if let sid = event.sessionID, sid != terminal.claudeSessionID {
+                let switched = terminal.claudeSessionID != nil
+                terminal.claudeSessionID = sid
+                if switched {
+                    lastTool[id] = nil
+                    terminal.lastActivity = ""
+                    terminal.pendingPermission = nil
+                    let known = store.sessions.first { $0.id == sid }?.title
+                    terminal.title = known.flatMap { $0 == "Untitled session" ? nil : $0 } ?? "Claude"
+                }
+            }
             // `claude` typed into a plain shell: the pane becomes an agent.
             if terminal.state == .shell { promoteShell(terminal) }
             // Auto-compaction happens mid-turn; don't reset state for it.
@@ -209,6 +221,8 @@ enum AgentMonitoring {
 
         case "SessionEnd":
             lastTool[id] = nil
+            // `/clear` ends this session only to start another; a SessionStart follows right away.
+            if event.string("reason") == "clear" { return }
             if terminal.launchCommand == nil {
                 // Claude exited in a pane that started as a plain shell: back to a shell.
                 terminal.claudeSessionID = nil
