@@ -13,8 +13,18 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Traffic-light strip (the title bar is hidden), with the sidebar toggle on the right.
+            HStack {
+                Spacer()
+                SidebarToggleButton()
+            }
+            .padding(.trailing, 8)
+            .frame(height: WindowChrome.topBarHeight)
+            .contentShape(Rectangle())
+            .gesture(WindowDragGesture())
+
             ProfileSwitcher(onNewProfile: { sheet = .newProfile })
-                .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 4)
+                .padding(.horizontal, 10).padding(.bottom, 4)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {

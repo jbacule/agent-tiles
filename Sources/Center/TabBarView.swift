@@ -3,6 +3,7 @@ import SwiftUI
 /// 36pt tab bar: tabs with state dots, `+`, and split buttons for the active pane.
 struct TabBarView: View {
     @Environment(AppStore.self) private var store
+    @Environment(WindowContext.self) private var context
     let profileID: UUID
     let workspace: Workspace
 
@@ -10,6 +11,11 @@ struct TabBarView: View {
         let canCreate = store.defaultProjectID(for: profileID) != nil
 
         HStack(spacing: 0) {
+            if !context.showSidebar {
+                // Traffic lights sit here when the sidebar is hidden.
+                Color.clear.frame(width: WindowChrome.trafficLightsWidth)
+                SidebarToggleButton().padding(.trailing, 4)
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
                     ForEach(workspace.tabs) { tab in
@@ -22,7 +28,7 @@ struct TabBarView: View {
                     .disabled(!canCreate)
                     .help("New terminal tab")
                 }
-                .frame(height: 36)
+                .frame(height: WindowChrome.topBarHeight)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
 
@@ -41,8 +47,16 @@ struct TabBarView: View {
             .padding(.horizontal, 6)
             .frame(maxHeight: .infinity)
             .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
+
+            HStack(spacing: 6) {
+                AttentionPill()
+                InspectorToggleButton()
+            }
+            .padding(.leading, 2).padding(.trailing, 8)
         }
-        .frame(height: 36)
+        .frame(height: WindowChrome.topBarHeight)
+        // The title bar is hidden, so the tab bar is where the window is dragged from.
+        .gesture(WindowDragGesture())
         // The bottom border sits under the tabs; the active tab paints over it to blend into the content.
         .background(alignment: .bottom) {
             ZStack(alignment: .bottom) {

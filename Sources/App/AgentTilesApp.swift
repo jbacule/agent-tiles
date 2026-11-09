@@ -22,7 +22,8 @@ struct AgentTilesApp: App {
         } defaultValue: {
             store.profiles.first?.id ?? UUID()
         }
-        .windowToolbarStyle(.unifiedCompact)
+        // One compact top row (tab bar) instead of a title bar + tab bar.
+        .windowStyle(.hiddenTitleBar)
         .commands { AppCommands(store: store) }
     }
 }
@@ -33,6 +34,7 @@ struct AgentTilesApp: App {
 final class WindowContext {
     var profileID: UUID
     var showInspector = true
+    var showSidebar = true
     /// Inspector shows agents for this profile only, or all profiles.
     var inspectorShowsAllProfiles = false
 

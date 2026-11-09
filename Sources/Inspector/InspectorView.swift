@@ -75,7 +75,10 @@ struct InspectorView: View {
                 .help("Claude Code hooks are connected")
             }
         }
-        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 8)
+        .padding(.horizontal, 14)
+        .frame(height: WindowChrome.topBarHeight)
+        .contentShape(Rectangle())
+        .gesture(WindowDragGesture())
     }
 
     /// Switch to, or bring forward the window of, the terminal's profile. The card then focuses the terminal.
