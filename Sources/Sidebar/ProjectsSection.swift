@@ -1,0 +1,176 @@
+import SwiftUI
+import AppKit
+
+/// "PROJECTS" header plus the window profile's folders and their Claude sessions.
+struct ProjectsSection: View {
+    var onAddFolder: () -> Void
+
+    @Environment(AppStore.self) private var store
+    @Environment(WindowContext.self) private var context
+
+    var body: some View {
+        let projects = store.projects(in: context.profileID)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                SectionLabel(title: "Projects")
+                Spacer(minLength: 0)
+                SidebarIconButton(systemImage: "folder.badge.plus", help: "Add folder", action: onAddFolder)
+            }
+            .padding(.leading, 12).padding(.trailing, 10).padding(.top, 10).padding(.bottom, 6)
+
+            if projects.isEmpty {
+                Text("No folders in this profile yet. Add one to pull in its Claude sessions.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+            } else {
+                // Refresh relative times every 30s.
+                TimelineView(.periodic(from: .now, by: 30)) { timeline in
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(projects) { project in
+                            ProjectRow(project: project, now: timeline.date)
+                        }
+                    }
+                    .padding(.horizontal, 6).padding(.bottom, 6)
+                }
+            }
+        }
+    }
+}
+
+private struct ProjectRow: View {
+    let project: Project
+    let now: Date
+
+    @Environment(AppStore.self) private var store
+    @Environment(WindowContext.self) private var context
+    @State private var hovering = false
+
+    var body: some View {
+        let sessions = store.sessions(in: project.id)
+        VStack(alignment: .leading, spacing: 0) {
+            header(count: sessions.count)
+            if project.isExpanded {
+                Text(pathLine)
+                    .font(Theme.monoSmall)
+                    .foregroundStyle(Theme.faint)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(project.path)
+                    .padding(.leading, SidebarMetrics.nestedInset).padding(.trailing, 8).padding(.bottom, 4)
+                let current = store.activeClaudeSessionID(in: context.profileID)
+                ForEach(sessions) { session in
+                    SessionRow(session: session, isCurrent: session.id == current, now: now)
+                }
+            }
+        }
+    }
+
+    private var pathLine: String {
+        [project.displayPath, project.gitBranch].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func header(count: Int) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(Theme.faint)
+                .frame(width: 14)
+                .rotationEffect(.degrees(project.isExpanded ? 0 : -90))
+            Text(project.name)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Theme.fg)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            SidebarIconButton(systemImage: "plus", help: "New terminal in \(project.name)", hoverFill: Theme.panel) {
+                store.newShell(in: project.id, mode: .newTab)
+            }
+            .opacity(hovering ? 1 : 0)
+            .allowsHitTesting(hovering)
+            Text("\(count)")
+                .font(Theme.monoSmall)
+                .foregroundStyle(Theme.faint)
+                .frame(minWidth: 12, alignment: .trailing)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: SidebarMetrics.rowHeight)
+        .hoverRow(hovering)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture {
+            withAnimation(.easeOut(duration: 0.15)) { store.toggleExpanded(project.id) }
+        }
+        .contextMenu {
+            Button("New Claude Session") { store.newClaude(in: project.id, mode: .newTab) }
+            Button("New Terminal") { store.newShell(in: project.id, mode: .newTab) }
+            Divider()
+            Button("Reveal in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
+            }
+            Divider()
+            Button("Remove from Profile", role: .destructive) { store.removeProject(project.id) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(project.name), \(count) sessions")
+        .accessibilityValue(project.isExpanded ? "expanded" : "collapsed")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+private struct SessionRow: View {
+    let session: ClaudeSession
+    let isCurrent: Bool
+    let now: Date
+
+    @Environment(AppStore.self) private var store
+    @State private var hovering = false
+
+    var body: some View {
+        let terminal = store.terminal(forClaudeSession: session.id)
+        HStack(spacing: 8) {
+            StateDot(state: terminal?.state, size: 7)
+                .id(terminal?.state)
+            Text(session.title)
+                .font(.system(size: 13))
+                .foregroundStyle(terminal != nil ? Theme.fg : Theme.muted)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+            if hovering {
+                HStack(spacing: 2) {
+                    SidebarIconButton(systemImage: "rectangle.split.2x1", help: "Open in split", hoverFill: Theme.panel) {
+                        store.open(session, mode: .splitRight)
+                    }
+                    SidebarIconButton(systemImage: "plus.rectangle.on.rectangle", help: "Open in new tab", hoverFill: Theme.panel) {
+                        store.open(session, mode: .newTab)
+                    }
+                }
+            } else {
+                Text(RelativeTime.short(session.lastActivity, now: now))
+                    .font(Theme.monoSmall)
+                    .foregroundStyle(Theme.faint)
+            }
+        }
+        .padding(.leading, SidebarMetrics.nestedInset).padding(.trailing, 6)
+        .frame(height: SidebarMetrics.rowHeight)
+        .hoverRow(hovering, selected: isCurrent)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture { store.open(session, mode: .newTab) }
+        .help(session.title)
+        .contextMenu {
+            Button("Open in New Tab") { store.open(session, mode: .newTab) }
+            Button("Open in Split Right") { store.open(session, mode: .splitRight) }
+            Button("Open in Split Down") { store.open(session, mode: .splitDown) }
+            Divider()
+            Button("Copy Session ID") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(session.id, forType: .string)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(session.title)
+        .accessibilityAddTraits(.isButton)
+    }
+}

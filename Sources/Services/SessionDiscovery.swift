@@ -1,6 +1,179 @@
 import Foundation
+import CoreServices
+import Observation
 
 /// OWNER: sidebar agent. Scans ~/.claude/projects for each project's sessions and watches for changes.
 enum SessionDiscovery {
-    @MainActor static func install(on store: AppStore) {}
+    @MainActor private static var controller: SessionDiscoveryController?
+
+    @MainActor static func install(on store: AppStore) {
+        let c = SessionDiscoveryController(store: store)
+        controller = c
+        c.start()
+    }
+
+    /// Root folder Claude Code writes transcripts to.
+    static var claudeProjectsRoot: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
+    }
+}
+
+/// Keeps `store.sessions` and each project's `gitBranch` in sync with disk.
+/// - Rescans a project when it is added or its path changes (observes `store.projects`).
+/// - Watches `~/.claude/projects` with FSEvents and rescans only the changed project folders (debounced).
+/// - Falls back to a 3s poll when the folder can't be watched; a slow poll also refreshes git branches.
+@MainActor
+final class SessionDiscoveryController {
+    private let store: AppStore
+    private var knownPaths: [UUID: String] = [:]
+    private var pendingFolders: Set<String> = []
+    private var pendingAll = false
+    private var debounce: Task<Void, Never>?
+    private var stream: FSEventStreamRef?
+    private var pollTimer: Timer?
+    private var inFlight: Set<UUID> = []
+    private var rescanAgain: Set<UUID> = []
+
+    init(store: AppStore) { self.store = store }
+
+    func start() {
+        observeProjects()
+        projectsChanged()
+        let watching = startWatching()
+        // Poll: fast when FSEvents is unavailable, otherwise a slow pass that also catches branch switches.
+        pollTimer = Timer.scheduledTimer(withTimeInterval: watching ? 15 : 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleAll() }
+        }
+    }
+
+    // MARK: Projects
+
+    private func observeProjects() {
+        withObservationTracking {
+            _ = store.projects.map(\.path)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.projectsChanged()
+                self?.observeProjects()
+            }
+        }
+    }
+
+    private func projectsChanged() {
+        let current = Dictionary(uniqueKeysWithValues: store.projects.map { ($0.id, $0.path) })
+        let changed = current.filter { knownPaths[$0.key] != $0.value }.map(\.key)
+        knownPaths = current
+        changed.forEach(rescan)
+    }
+
+    private func scheduleAll() {
+        pendingAll = true
+        scheduleFlush()
+    }
+
+    // MARK: Scanning
+
+    private func rescan(_ projectID: UUID) {
+        guard let project = store.project(projectID) else { return }
+        if inFlight.contains(projectID) { rescanAgain.insert(projectID); return }
+        inFlight.insert(projectID)
+
+        let path = project.path
+        let directory = project.claudeSessionsDirectory
+        Task { [weak self] in
+            async let scanned = SessionScanner.shared.scan(directory: directory)
+            let branch = await Task.detached(priority: .utility) { GitBranchReader.currentBranch(at: path) }.value
+            let sessions = await scanned
+            self?.apply(sessions, branch: branch, to: projectID, scannedPath: path)
+        }
+    }
+
+    private func apply(_ scanned: [ScannedSession], branch: String?, to projectID: UUID, scannedPath: String) {
+        inFlight.remove(projectID)
+        defer {
+            if rescanAgain.remove(projectID) != nil { rescan(projectID) }
+        }
+        guard let index = store.projects.firstIndex(where: { $0.id == projectID }),
+              store.projects[index].path == scannedPath else { return }
+
+        if store.projects[index].gitBranch != branch {
+            store.projects[index].gitBranch = branch
+        }
+
+        let fresh = scanned.map {
+            ClaudeSession(id: $0.id, projectID: projectID, title: $0.title,
+                          lastActivity: $0.lastActivity, gitBranch: $0.gitBranch)
+        }
+        let existing = store.sessions.filter { $0.projectID == projectID }
+        if Set(existing) != Set(fresh) {
+            var all = store.sessions.filter { $0.projectID != projectID }
+            all.append(contentsOf: fresh)
+            store.sessions = all
+        }
+    }
+
+    // MARK: Watching ~/.claude/projects
+
+    private func startWatching() -> Bool {
+        let root = SessionDiscovery.claudeProjectsRoot
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDir), isDir.boolValue else { return false }
+
+        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
+                                           retain: nil, release: nil, copyDescription: nil)
+        let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
+            guard let info else { return }
+            let controller = Unmanaged<SessionDiscoveryController>.fromOpaque(info).takeUnretainedValue()
+            let list = unsafeBitCast(paths, to: NSArray.self) as? [String] ?? []
+            let mustRescanAll = (0..<count).contains {
+                flags[$0] & FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged) != 0
+            }
+            MainActor.assumeIsolated { controller.filesChanged(list, all: mustRescanAll) }
+        }
+        let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents
+                                             | kFSEventStreamCreateFlagWatchRoot)
+        guard let stream = FSEventStreamCreate(nil, callback, &context, [root.path] as CFArray,
+                                               FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3, flags)
+        else { return false }
+        FSEventStreamSetDispatchQueue(stream, .main)
+        guard FSEventStreamStart(stream) else {
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+            return false
+        }
+        self.stream = stream
+        return true
+    }
+
+    private func filesChanged(_ paths: [String], all: Bool) {
+        if all { pendingAll = true }
+        let root = SessionDiscovery.claudeProjectsRoot.resolvingSymlinksInPath().path + "/"
+        let home = SessionDiscovery.claudeProjectsRoot.path + "/"
+        for path in paths {
+            let base = path.hasPrefix(root) ? root : (path.hasPrefix(home) ? home : nil)
+            guard let base else { continue }
+            let rest = path.dropFirst(base.count)
+            if let folder = rest.split(separator: "/").first { pendingFolders.insert(String(folder)) }
+        }
+        scheduleFlush()
+    }
+
+    private func scheduleFlush() {
+        debounce?.cancel()
+        debounce = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            self?.flush()
+        }
+    }
+
+    private func flush() {
+        let all = pendingAll
+        let folders = pendingFolders
+        pendingAll = false
+        pendingFolders = []
+        for project in store.projects where all || folders.contains(Project.encodedClaudePath(project.path)) {
+            rescan(project.id)
+        }
+    }
 }
