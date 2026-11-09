@@ -4,6 +4,12 @@ A native macOS workspace for Claude Code. Manage profiles (e.g. personal and cli
 
 Design reference: `docs/design/mockup.html` (open in a browser).
 
+## Sessions and status bar
+
+- **Session lists:** each project shows its 10 most recent Claude sessions, with **Show N more** to see the rest. Older sessions that are focused or have a running terminal stay visible.
+- **Automated runs:** headless sessions (scheduled tasks, `claude -p`, SDK scripts) are grouped under a collapsed **Automated runs** row per project. They're detected by the transcript's `entrypoint` (`sdk-cli`, `sdk-py`), not by prompt text.
+- **Status bar:** terminal, working, background and awaiting-approval counts cover only the window's profile. Usage meters show that profile's Claude account.
+
 ## Build
 
 Requires Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
