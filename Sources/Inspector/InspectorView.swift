@@ -211,10 +211,10 @@ private struct ConnectClaudeBanner: View {
                 .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.fg)
             Text("Adds Agent Tiles hooks to ~/.claude/settings.json so the app can tell when agents need you.")
                 .font(.system(size: 11.5)).foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(nil)
             if let error = hooks.lastError {
                 Text(error).font(.system(size: 11)).foregroundStyle(Theme.error)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(nil)
             }
             Button("Connect…") { confirming = true }
                 .buttonStyle(TileButtonStyle(primary: true))
