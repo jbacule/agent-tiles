@@ -63,6 +63,11 @@ final class AgentOutputHeuristics {
         let window = b.tail + text
         b.tail = String(window.suffix(tailLength))
 
+        // `claude` typed into a plain shell: Claude's input-box hints show it is running.
+        if t.state == .shell, Self.looksLikeClaude(window) {
+            AgentMonitoring.promoteShell(t)
+        }
+
         let isAgent = t.isAgent
         if !hasHooks(id) {
             let working = text.localizedCaseInsensitiveContains("esc to interrupt")
@@ -81,6 +86,13 @@ final class AgentOutputHeuristics {
     }
 
     // MARK: Text helpers
+
+    /// Markers of Claude Code's interactive UI (input-box hints and startup banner).
+    static func looksLikeClaude(_ text: String) -> Bool {
+        ["? for shortcuts", "shift+tab to cycle", "esc to interrupt", "Claude Code v"].contains {
+            text.localizedCaseInsensitiveContains($0)
+        }
+    }
 
     private static let cursorForward = try! NSRegularExpression(pattern: "\u{1B}\\[[0-9]*C")
     private static let ansi = try! NSRegularExpression(pattern:

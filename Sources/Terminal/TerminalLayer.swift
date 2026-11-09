@@ -47,11 +47,15 @@ final class PTYBackend: NSObject, TerminalBackend {
         }
         views[terminal.id] = view
 
-        let env = Self.environment(for: terminal.id)
+        let claudeDir = store.map { $0.claudeDirectory(forProfile: terminal.profileID) } ?? ClaudeAccounts.commandDirectory
+        let env = Self.environment(for: terminal.id, claudeDirectory: claudeDir)
         let shell = Self.loginShell(env)
         let shellName = (shell as NSString).lastPathComponent
         var args: [String] = ["-l"]
-        if let command = terminal.launchCommand, !command.isEmpty {
+        if var command = terminal.launchCommand, !command.isEmpty {
+            // `command claude` skips a `claude` shell alias (which may pin another CLAUDE_CONFIG_DIR),
+            // so the profile's Claude account from the environment wins.
+            if command.first == "claude" { command.insert("command", at: 0) }
             let script = command.map(Self.shellQuote).joined(separator: " ")
                 + "; exec " + Self.shellQuote(shell) + " -l -i"
             args = ["-l", "-i", "-c", script]
@@ -84,8 +88,10 @@ final class PTYBackend: NSObject, TerminalBackend {
         return "/bin/zsh"
     }
 
-    private static func environment(for id: UUID) -> [String: String] {
+    private static func environment(for id: UUID, claudeDirectory: URL) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
+        // The profile's Claude account. Unset for the default ~/.claude, as the CLI expects.
+        env["CLAUDE_CONFIG_DIR"] = ClaudeAccounts.environmentValue(for: claudeDirectory)
         env["TERM"] = "xterm-256color"
         env["COLORTERM"] = "truecolor"
         env["AGENT_TILES_TERMINAL_ID"] = id.uuidString

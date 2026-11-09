@@ -5,6 +5,7 @@ import AppKit
 /// Opens a menu to switch profiles or open one in its own window.
 struct ProfileSwitcher: View {
     var onNewProfile: () -> Void
+    var onProfileSettings: () -> Void
 
     @Environment(AppStore.self) private var store
     @Environment(WindowContext.self) private var context
@@ -57,6 +58,9 @@ struct ProfileSwitcher: View {
             ProfileMenu(dismiss: { showMenu = false }, onNewProfile: {
                 showMenu = false
                 onNewProfile()
+            }, onProfileSettings: {
+                showMenu = false
+                onProfileSettings()
             })
             .environment(store)
             .environment(context)
@@ -75,11 +79,11 @@ struct ProfileSwitcher: View {
 private struct ProfileMenu: View {
     var dismiss: () -> Void
     var onNewProfile: () -> Void
+    var onProfileSettings: () -> Void
 
     @Environment(AppStore.self) private var store
     @Environment(WindowContext.self) private var context
     @Environment(\.openWindow) private var openWindow
-    @State private var newHovering = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -95,20 +99,8 @@ private struct ProfileMenu: View {
                 )
             }
             Rectangle().fill(Theme.line2).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 2)
-            Button(action: onNewProfile) {
-                HStack(spacing: 9) {
-                    Color.clear.frame(width: 14, height: 1)
-                    Image(systemName: "plus").font(.system(size: 11, weight: .medium)).frame(width: 22)
-                    Text("New profile…")
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(newHovering ? Theme.fg : Theme.muted)
-                .padding(.horizontal, 8).frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: 5).fill(newHovering ? Theme.accentSoft : .clear))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .onHover { newHovering = $0 }
+            MenuActionRow(icon: "slider.horizontal.3", title: "Profile settings…", action: onProfileSettings)
+            MenuActionRow(icon: "plus", title: "New profile…", action: onNewProfile)
             Text("⌥-click or right-click a profile to open it in its own window")
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.faint)
@@ -199,5 +191,30 @@ private struct ProfileMenuRow: View {
                 .font(Theme.monoSmall)
                 .foregroundStyle(Theme.faint)
         }
+    }
+}
+
+/// A plain action row at the bottom of the profile menu.
+private struct MenuActionRow: View {
+    var icon: String
+    var title: String
+    var action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Color.clear.frame(width: 14, height: 1)
+                Image(systemName: icon).font(.system(size: 11, weight: .medium)).frame(width: 22)
+                Text(title)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(hovering ? Theme.fg : Theme.muted)
+            .padding(.horizontal, 8).frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 5).fill(hovering ? Theme.accentSoft : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }

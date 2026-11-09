@@ -7,7 +7,7 @@ struct SidebarView: View {
     @State private var sheet: SidebarSheet?
 
     enum SidebarSheet: String, Identifiable {
-        case newProfile, addFolder
+        case newProfile, addFolder, profileSettings
         var id: String { rawValue }
     }
 
@@ -23,7 +23,7 @@ struct SidebarView: View {
             .contentShape(Rectangle())
             .gesture(WindowDragGesture())
 
-            ProfileSwitcher(onNewProfile: { sheet = .newProfile })
+            ProfileSwitcher(onNewProfile: { sheet = .newProfile }, onProfileSettings: { sheet = .profileSettings })
                 .padding(.horizontal, 10).padding(.bottom, 4)
 
             ScrollView {
@@ -36,7 +36,7 @@ struct SidebarView: View {
             }
             .scrollIndicators(.automatic)
 
-            Text("Sessions read from ~/.claude/projects")
+            Text("Sessions read from \(ClaudeAccounts.displayPath(store.claudeDirectory(forProfile: context.profileID)))/projects")
                 .font(Theme.monoSmall)
                 .foregroundStyle(Theme.faint)
                 .lineLimit(2)
@@ -50,6 +50,7 @@ struct SidebarView: View {
                 switch kind {
                 case .newProfile: NewProfileSheet()
                 case .addFolder: AddFolderSheet()
+                case .profileSettings: ProfileSettingsSheet()
                 }
             }
             .environment(store)

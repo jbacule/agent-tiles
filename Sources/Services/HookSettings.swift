@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Adds and removes Agent Tiles hook entries in Claude Code's `~/.claude/settings.json`.
+/// Adds and removes Agent Tiles hook entries in a Claude account's `settings.json` (e.g. `~/.claude-personal/settings.json`).
 ///
 /// Only ever called after the user confirms "Connect Claude Code" / "Disconnect" in the inspector.
 /// Every existing key and hook is preserved; we only add (or remove) handlers whose command contains `HookPaths.marker`.
@@ -129,7 +129,18 @@ enum HookSettings {
 @MainActor
 @Observable
 final class ClaudeHooksConnection {
-    static let shared = ClaudeHooksConnection()
+    private static var byAccount: [String: ClaudeHooksConnection] = [:]
+
+    /// Connection state for one Claude account folder (hooks live in `<folder>/settings.json`).
+    static func forAccount(_ accountDirectory: URL) -> ClaudeHooksConnection {
+        let key = accountDirectory.standardizedFileURL.path
+        if let existing = byAccount[key] { return existing }
+        let c = ClaudeHooksConnection(settingsURL: accountDirectory.appendingPathComponent("settings.json"))
+        byAccount[key] = c
+        return c
+    }
+
+    var displayPath: String { ClaudeAccounts.displayPath(settingsURL) }
 
     private(set) var isConnected = false
     var lastError: String?

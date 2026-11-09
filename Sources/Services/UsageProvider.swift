@@ -1,14 +1,98 @@
 import Foundation
+import Security
 
-/// Source of the 5-hour / weekly usage shown in the status bar.
-///
-/// TODO(usage): connect a real source. Claude Code shows plan usage with `/usage`, but there is no documented,
-/// local, read-only API for it. Until one exists, `store.usage` stays nil and the status bar shows "Usage —".
-/// Never fabricate numbers here.
+/// Source of the 5-hour / weekly usage shown in the status bar, per Claude account folder.
 protocol UsageProvider {
-    func loadUsage() async -> UsageSnapshot?
+    func loadUsage(accountDirectory: URL) async -> UsageStatus
 }
 
-struct NotConnectedUsageProvider: UsageProvider {
-    func loadUsage() async -> UsageSnapshot? { nil }
+/// Reads plan usage the same way the Claude Code CLI's `/usage` does: the account's OAuth sign-in from the
+/// macOS keychain (item named like the CLI's, see `ClaudeAccounts.keychainService`) and
+/// `GET https://api.anthropic.com/api/oauth/usage`.
+///
+/// - This endpoint is not a documented public API; it can change with Claude Code releases.
+/// - macOS asks the user once to allow Agent Tiles to read the CLI's keychain item.
+/// - The token is only held in memory for the request. It is never logged, stored, or refreshed here:
+///   refreshing would rotate the CLI's tokens, so an expired sign-in is reported instead.
+struct ClaudeOAuthUsageProvider: UsageProvider {
+    private static let endpoint = URL(string: "https://api.anthropic.com/api/oauth/usage")!
+
+    func loadUsage(accountDirectory: URL) async -> UsageStatus {
+        let service = ClaudeAccounts.keychainService(for: accountDirectory)
+        let token: String
+        switch Self.readAccessToken(service: service) {
+        case .success(let t): token = t
+        case .failure(let message): return .unavailable(message)
+        }
+
+        var request = URLRequest(url: Self.endpoint, timeoutInterval: 10)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("AgentTiles/0.1", forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else {
+                return .unavailable(status == 401
+                    ? "Sign-in expired. Run claude in a terminal to refresh it."
+                    : "Usage request failed (HTTP \(status)).")
+            }
+            return Self.parse(data).map(UsageStatus.loaded) ?? .unavailable("Couldn't read the usage response.")
+        } catch {
+            return .unavailable("Couldn't reach Anthropic: \(error.localizedDescription)")
+        }
+    }
+
+    /// `{"five_hour": {"utilization": 38.0, "resets_at": "…"}, "seven_day": {…}}`
+    static func parse(_ data: Data) -> UsageSnapshot? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        func window(_ key: String) -> (Double, Date?)? {
+            guard let w = json[key] as? [String: Any], let u = w["utilization"] as? Double else { return nil }
+            return (u, (w["resets_at"] as? String).flatMap(parseDate))
+        }
+        guard let five = window("five_hour") else { return nil }
+        let week = window("seven_day")
+        return UsageSnapshot(fiveHourPercent: five.0, fiveHourResetsAt: five.1,
+                             weeklyPercent: week?.0 ?? 0, weeklyResetsAt: week?.1)
+    }
+
+    private static func parseDate(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: s)
+    }
+
+    private enum TokenResult { case success(String), failure(String) }
+
+    /// The CLI stores `{"claudeAiOauth": {"accessToken": …, "expiresAt": <ms>, …}}` under account = $USER.
+    private static func readAccessToken(service: String) -> TokenResult {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: NSUserName(),
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        switch status {
+        case errSecSuccess: break
+        case errSecItemNotFound: return .failure("Not signed in to Claude Code for this account.")
+        case errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed:
+            return .failure("Keychain access wasn't allowed.")
+        default: return .failure("Couldn't read the Claude Code sign-in (keychain error \(status)).")
+        }
+        guard let data = item as? Data,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let oauth = json["claudeAiOauth"] as? [String: Any],
+              let token = oauth["accessToken"] as? String, !token.isEmpty
+        else { return .failure("This account isn't signed in with a Claude subscription.") }
+        if let expires = oauth["expiresAt"] as? Double, Date(timeIntervalSince1970: expires / 1000) < .now {
+            return .failure("Sign-in expired. Run claude in a terminal to refresh it.")
+        }
+        return .success(token)
+    }
 }

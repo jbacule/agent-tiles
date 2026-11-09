@@ -6,7 +6,10 @@ struct InspectorView: View {
     @Environment(AppStore.self) private var store
     @Environment(WindowContext.self) private var context
     @Environment(\.openWindow) private var openWindow
-    @State private var hooks = ClaudeHooksConnection.shared
+    /// Hooks for this window's profile's Claude account.
+    private var hooks: ClaudeHooksConnection {
+        ClaudeHooksConnection.forAccount(store.claudeDirectory(forProfile: context.profileID))
+    }
     @State private var confirmDisconnect = false
 
     private var agents: [TerminalSession] {
@@ -56,7 +59,7 @@ struct InspectorView: View {
             Button("Disconnect", role: .destructive) { hooks.disconnect() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Removes only the Agent Tiles hooks from ~/.claude/settings.json. A backup is saved as settings.json.agent-tiles-backup. Agent state falls back to reading terminal output.")
+            Text("Removes only the Agent Tiles hooks from \(hooks.displayPath). A backup is saved as settings.json.agent-tiles-backup. Agent state falls back to reading terminal output.")
         }
     }
 
@@ -212,7 +215,7 @@ private struct ConnectClaudeBanner: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Connect Claude Code")
                 .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.fg)
-            Text("Adds Agent Tiles hooks to ~/.claude/settings.json so the app can tell when agents need you.")
+            Text("Adds Agent Tiles hooks to \(hooks.displayPath) so the app can tell when agents need you.")
                 .font(.system(size: 11.5)).foregroundStyle(Theme.muted)
                 .lineLimit(nil)
             if let error = hooks.lastError {
@@ -232,7 +235,7 @@ private struct ConnectClaudeBanner: View {
             Button("Connect") { hooks.connect() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Agent Tiles will add its hook to ~/.claude/settings.json for SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Notification, Stop and SessionEnd. Your existing settings and hooks are kept, and the current file is backed up to settings.json.agent-tiles-backup. The hook only acts in terminals opened by Agent Tiles. You can disconnect at any time.")
+            Text("Agent Tiles will add its hook to \(hooks.displayPath) for SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Notification, Stop and SessionEnd. Your existing settings and hooks are kept, and the current file is backed up to settings.json.agent-tiles-backup. The hook only acts in terminals opened by Agent Tiles. You can disconnect at any time.")
         }
     }
 }

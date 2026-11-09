@@ -21,9 +21,10 @@ enum AgentMonitoring {
     private static var lastTool: [UUID: String] = [:]
 
     // Providers. Swap these when a real source is available.
-    static var usageProvider: UsageProvider = NotConnectedUsageProvider()
+    static var usageProvider: UsageProvider = ClaudeOAuthUsageProvider()
     static var artifactProvider: ArtifactProvider = NotConnectedArtifactProvider()
-    static var scheduleProvider: ScheduleProvider = NotConnectedScheduleProvider()
+    static var scheduleProvider: ScheduleProvider = DesktopScheduleProvider()
+    private static var refreshTimer: Timer?
 
     static func install(on store: AppStore) {
         self.store = store
@@ -50,14 +51,35 @@ enum AgentMonitoring {
         ticker = t
 
         Task { await loadProviders() }
+        // Usage and schedules change slowly; refresh every 5 minutes.
+        let r = Timer(timeInterval: 300, repeats: true) { _ in Task { @MainActor in await loadProviders() } }
+        RunLoop.main.add(r, forMode: .common)
+        refreshTimer = r
     }
 
     /// Reload usage, artifacts and schedules from their providers.
     static func loadProviders() async {
         guard let store else { return }
-        store.usage = await usageProvider.loadUsage()
+        await refreshUsage()
         store.artifacts = await artifactProvider.loadArtifacts()
         store.schedules = await scheduleProvider.loadSchedules()
+    }
+
+    /// A plain shell started Claude: track it as an agent, titled from its session when known.
+    static func promoteShell(_ terminal: TerminalSession) {
+        guard let store, terminal.state == .shell else { return }
+        let sessionTitle = terminal.claudeSessionID.flatMap { sid in store.sessions.first { $0.id == sid }?.title }
+        terminal.title = sessionTitle ?? "Claude"
+        store.update(terminal.id, state: .idle)
+    }
+
+    /// Reload usage for every Claude account folder a profile uses.
+    static func refreshUsage() async {
+        guard let store else { return }
+        let accounts = Set(store.profiles.map { store.claudeDirectory(forProfile: $0.id) })
+        for dir in accounts {
+            store.usage[dir.standardizedFileURL.path] = await usageProvider.loadUsage(accountDirectory: dir)
+        }
     }
 
     private static func tick() {
@@ -80,6 +102,8 @@ enum AgentMonitoring {
         switch event.name {
         case "SessionStart":
             if terminal.claudeSessionID == nil, let sid = event.sessionID { terminal.claudeSessionID = sid }
+            // `claude` typed into a plain shell: the pane becomes an agent.
+            if terminal.state == .shell { promoteShell(terminal) }
             // Auto-compaction happens mid-turn; don't reset state for it.
             if event.string("source") != "compact" { store.update(id, state: .idle) }
 
@@ -128,7 +152,15 @@ enum AgentMonitoring {
 
         case "SessionEnd":
             lastTool[id] = nil
-            store.update(id, state: .idle)
+            if terminal.launchCommand == nil {
+                // Claude exited in a pane that started as a plain shell: back to a shell.
+                terminal.claudeSessionID = nil
+                terminal.title = "zsh"
+                terminal.lastActivity = ""
+                store.update(id, state: .shell)
+            } else {
+                store.update(id, state: .idle)
+            }
 
         default:
             break

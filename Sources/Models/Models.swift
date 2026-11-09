@@ -6,6 +6,9 @@ import Foundation
 struct Profile: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
     var name: String
+    /// Claude Code account folder (`CLAUDE_CONFIG_DIR`) for this profile, e.g. `~/.claude-personal`.
+    /// nil follows the user's `claude` command. See `ClaudeAccounts`.
+    var claudeConfigDir: String?
 
     var initial: String { String(name.prefix(1)).uppercased() }
 }
@@ -31,10 +34,9 @@ struct Project: Identifiable, Codable, Hashable {
         String(path.map { $0.isLetter || $0.isNumber ? $0 : "-" })
     }
 
-    var claudeSessionsDirectory: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".claude/projects")
-            .appendingPathComponent(Project.encodedClaudePath(path))
+    /// Transcript folder for this project inside a Claude account folder.
+    func claudeSessionsDirectory(in accountDirectory: URL) -> URL {
+        accountDirectory.appendingPathComponent("projects").appendingPathComponent(Project.encodedClaudePath(path))
     }
 }
 
@@ -140,6 +142,12 @@ struct ScheduleItem: Identifiable, Hashable {
     var lastRunFailed: Bool
     var projectPath: String?
     var prompt: String?
+}
+
+/// Usage for one Claude account, or why it couldn't be read.
+enum UsageStatus: Hashable {
+    case loaded(UsageSnapshot)
+    case unavailable(String)
 }
 
 struct UsageSnapshot: Hashable {

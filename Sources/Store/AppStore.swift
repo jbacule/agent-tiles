@@ -24,7 +24,8 @@ final class AppStore {
     var workspaces: [UUID: Workspace] = [:]
     var artifacts: [ArtifactItem] = []
     var schedules: [ScheduleItem] = []
-    var usage: UsageSnapshot?
+    /// Usage per Claude account folder path (see `ClaudeAccounts`).
+    var usage: [String: UsageStatus] = [:]
     /// Profiles that currently have a window open (maintained by `WindowRoot`).
     var profilesWithOpenWindow: Set<UUID> = []
 

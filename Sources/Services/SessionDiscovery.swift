@@ -2,7 +2,7 @@ import Foundation
 import CoreServices
 import Observation
 
-/// OWNER: sidebar agent. Scans ~/.claude/projects for each project's sessions and watches for changes.
+/// Scans each project's Claude transcript folder (in its profile's Claude account folder) and watches for changes.
 enum SessionDiscovery {
     @MainActor private static var controller: SessionDiscoveryController?
 
@@ -12,9 +12,9 @@ enum SessionDiscovery {
         c.start()
     }
 
-    /// Root folder Claude Code writes transcripts to.
-    static var claudeProjectsRoot: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
+    /// `projects` folders of every Claude account folder found in the home folder.
+    static var claudeProjectsRoots: [URL] {
+        ClaudeAccounts.candidates().map { $0.appendingPathComponent("projects") }
     }
 }
 
@@ -33,6 +33,7 @@ final class SessionDiscoveryController {
     private var pollTimer: Timer?
     private var inFlight: Set<UUID> = []
     private var rescanAgain: Set<UUID> = []
+    private var watchedRoots: [URL] = []
 
     init(store: AppStore) { self.store = store }
 
@@ -51,6 +52,7 @@ final class SessionDiscoveryController {
     private func observeProjects() {
         withObservationTracking {
             _ = store.projects.map(\.path)
+            _ = store.profiles.map(\.claudeConfigDir)
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.projectsChanged()
@@ -60,7 +62,10 @@ final class SessionDiscoveryController {
     }
 
     private func projectsChanged() {
-        let current = Dictionary(uniqueKeysWithValues: store.projects.map { ($0.id, $0.path) })
+        // Key on path + account folder so switching a profile's Claude account rescans its projects.
+        let current = Dictionary(uniqueKeysWithValues: store.projects.map {
+            ($0.id, store.claudeSessionsDirectory(for: $0).path)
+        })
         let changed = current.filter { knownPaths[$0.key] != $0.value }.map(\.key)
         knownPaths = current
         changed.forEach(rescan)
@@ -79,7 +84,7 @@ final class SessionDiscoveryController {
         inFlight.insert(projectID)
 
         let path = project.path
-        let directory = project.claudeSessionsDirectory
+        let directory = store.claudeSessionsDirectory(for: project)
         Task { [weak self] in
             async let scanned = SessionScanner.shared.scan(directory: directory)
             let branch = await Task.detached(priority: .utility) { GitBranchReader.currentBranch(at: path) }.value
@@ -115,9 +120,12 @@ final class SessionDiscoveryController {
     // MARK: Watching ~/.claude/projects
 
     private func startWatching() -> Bool {
-        let root = SessionDiscovery.claudeProjectsRoot
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDir), isDir.boolValue else { return false }
+        let roots = SessionDiscovery.claudeProjectsRoots.filter {
+            var isDir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: $0.path, isDirectory: &isDir) && isDir.boolValue
+        }
+        guard !roots.isEmpty else { return false }
+        watchedRoots = roots
 
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
                                            retain: nil, release: nil, copyDescription: nil)
@@ -132,7 +140,7 @@ final class SessionDiscoveryController {
         }
         let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents
                                              | kFSEventStreamCreateFlagWatchRoot)
-        guard let stream = FSEventStreamCreate(nil, callback, &context, [root.path] as CFArray,
+        guard let stream = FSEventStreamCreate(nil, callback, &context, roots.map(\.path) as CFArray,
                                                FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3, flags)
         else { return false }
         FSEventStreamSetDispatchQueue(stream, .main)
@@ -147,11 +155,9 @@ final class SessionDiscoveryController {
 
     private func filesChanged(_ paths: [String], all: Bool) {
         if all { pendingAll = true }
-        let root = SessionDiscovery.claudeProjectsRoot.resolvingSymlinksInPath().path + "/"
-        let home = SessionDiscovery.claudeProjectsRoot.path + "/"
+        let bases = watchedRoots.flatMap { [$0.resolvingSymlinksInPath().path + "/", $0.path + "/"] }
         for path in paths {
-            let base = path.hasPrefix(root) ? root : (path.hasPrefix(home) ? home : nil)
-            guard let base else { continue }
+            guard let base = bases.first(where: { path.hasPrefix($0) }) else { continue }
             let rest = path.dropFirst(base.count)
             if let folder = rest.split(separator: "/").first { pendingFolders.insert(String(folder)) }
         }

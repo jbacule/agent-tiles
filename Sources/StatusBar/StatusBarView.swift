@@ -3,6 +3,7 @@ import SwiftUI
 /// Footer: terminal / agent counts and 5-hour / weekly usage meters (mockup `.foot`).
 struct StatusBarView: View {
     @Environment(AppStore.self) private var store
+    @Environment(WindowContext.self) private var context
 
     var body: some View {
         let terminals = Array(store.terminals.values)
@@ -18,12 +19,18 @@ struct StatusBarView: View {
                 Text("● \(waiting) awaiting approval").foregroundStyle(Theme.attention)
             }
             Spacer(minLength: 8)
-            if let usage = store.usage {
+            // Usage of this window's profile's Claude account.
+            let account = store.claudeDirectory(forProfile: context.profileID)
+            switch store.usage[account.standardizedFileURL.path] {
+            case .loaded(let usage):
                 UsageMeter(label: "5-hour", percent: usage.fiveHourPercent, resetsAt: usage.fiveHourResetsAt)
                 UsageMeter(label: "Weekly", percent: usage.weeklyPercent, resetsAt: usage.weeklyResetsAt)
-            } else {
+            case .unavailable(let reason):
                 Text("Usage —").foregroundStyle(Theme.faint)
-                    .help("Usage isn't connected yet")
+                    .help("\(ClaudeAccounts.displayPath(account)): \(reason)")
+            case nil:
+                Text("Usage …").foregroundStyle(Theme.faint)
+                    .help("Loading usage for \(ClaudeAccounts.displayPath(account))")
             }
         }
         .font(Theme.monoSmall)

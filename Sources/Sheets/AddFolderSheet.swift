@@ -65,7 +65,8 @@ struct AddFolderSheet: View {
 
     private var sessionSource: some View {
         let encoded = cleanPath.isEmpty ? "…" : Project.encodedClaudePath(cleanPath)
-        return Text("~/.claude/projects/\(Text(encoded).foregroundStyle(Theme.accent))/")
+        let account = ClaudeAccounts.displayPath(store.claudeDirectory(forProfile: profileID ?? context.profileID))
+        return Text("\(account)/projects/\(Text(encoded).foregroundStyle(Theme.accent))/")
             .font(.system(size: 11.5, design: .monospaced))
             .foregroundStyle(Theme.muted)
             .textSelection(.enabled)
@@ -169,7 +170,8 @@ struct AddFolderSheet: View {
     private func runScan() {
         guard duplicate == nil else { return }
         if let problem = pathProblem { scan = .message(problem); return }
-        let directory = SessionDiscovery.claudeProjectsRoot.appendingPathComponent(Project.encodedClaudePath(cleanPath))
+        let directory = store.claudeDirectory(forProfile: profileID ?? context.profileID)
+            .appendingPathComponent("projects").appendingPathComponent(Project.encodedClaudePath(cleanPath))
         scan = .scanning
         scanTask?.cancel()
         scanTask = Task {

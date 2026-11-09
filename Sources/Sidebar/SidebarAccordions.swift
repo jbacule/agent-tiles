@@ -103,7 +103,8 @@ struct ArtifactsSection: View {
             Text("\(store.artifacts.count)")
         } content: {
             if store.artifacts.isEmpty {
-                SidebarEmptyLine(text: "No artifacts yet")
+                SidebarEmptyLine(text: "Not connected yet")
+                    .help("Artifacts live in your claude.ai account. Agent Tiles can't read them yet.")
             } else {
                 ForEach(store.artifacts) { artifact in
                     SidebarItemRow(systemImage: icon(for: artifact.kind), title: artifact.title) {
