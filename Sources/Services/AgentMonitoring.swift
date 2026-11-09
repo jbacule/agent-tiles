@@ -73,12 +73,38 @@ enum AgentMonitoring {
     }
 
 
-    /// Reload usage for every Claude account folder a profile uses.
+    /// Reload usage for every Claude account folder a profile uses. A refused refresh (rate limit, network)
+    /// keeps the last good reading; good readings are remembered across launches for up to an hour.
     static func refreshUsage() async {
         guard let store else { return }
         let accounts = Set(store.profiles.map { store.claudeDirectory(forProfile: $0.id) })
         for dir in accounts {
-            store.usage[dir.standardizedFileURL.path] = await usageProvider.loadUsage(accountDirectory: dir)
+            let key = dir.standardizedFileURL.path
+            if store.usage[key] == nil, let cached = cachedUsage(key) { store.usage[key] = .loaded(cached) }
+            let result = await usageProvider.loadUsage(accountDirectory: dir)
+            switch result {
+            case .loaded(let snapshot):
+                store.usage[key] = result
+                saveUsage(snapshot, key)
+            case .unavailable:
+                if case .loaded = store.usage[key] { continue }   // keep the last good reading
+                store.usage[key] = result
+            }
+        }
+    }
+
+    private struct CachedUsage: Codable { var snapshot: UsageSnapshot; var at: Date }
+
+    private static func cachedUsage(_ key: String) -> UsageSnapshot? {
+        guard let data = UserDefaults.standard.data(forKey: "usage.cache." + key),
+              let c = try? JSONDecoder().decode(CachedUsage.self, from: data),
+              Date().timeIntervalSince(c.at) < 3600 else { return nil }
+        return c.snapshot
+    }
+
+    private static func saveUsage(_ snapshot: UsageSnapshot, _ key: String) {
+        if let data = try? JSONEncoder().encode(CachedUsage(snapshot: snapshot, at: .now)) {
+            UserDefaults.standard.set(data, forKey: "usage.cache." + key)
         }
     }
 

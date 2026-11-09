@@ -44,6 +44,7 @@ private struct WindowContent: View {
     var body: some View {
         let profile = store.profile(context.profileID)
 
+        VStack(spacing: 0) {
         GeometryReader { geo in
             let total = geo.size.width
             let sidebarW = context.showSidebar
@@ -58,12 +59,8 @@ private struct WindowContent: View {
                         .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
                         .transition(.move(edge: .leading))
                 }
-                VStack(spacing: 0) {
-                    WorkspaceView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    StatusBarView()
-                }
-                .frame(maxWidth: .infinity)
+                WorkspaceView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.bg)
                 if context.showInspector {
                     InspectorView()
@@ -87,6 +84,9 @@ private struct WindowContent: View {
                         .offset(x: -(inspectorW - ColumnResizeHandle.hitWidth / 2))
                 }
             }
+        }
+            // Status bar spans the whole window, under all three columns.
+            StatusBarView()
         }
         .animation(.easeInOut(duration: 0.2), value: context.showInspector)
         // Run under the hidden title bar so the tab bar, sidebar toggle and agents header share the

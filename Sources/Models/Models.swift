@@ -142,7 +142,7 @@ enum UsageStatus: Hashable {
     case unavailable(String)
 }
 
-struct UsageSnapshot: Hashable {
+struct UsageSnapshot: Hashable, Codable {
     var fiveHourPercent: Double
     var fiveHourResetsAt: Date?
     var weeklyPercent: Double

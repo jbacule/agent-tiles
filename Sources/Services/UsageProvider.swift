@@ -1,5 +1,8 @@
 import Foundation
 import Security
+import os
+
+private let usageLog = Logger(subsystem: "dev.jbacule.AgentTiles", category: "usage")
 
 /// Source of the 5-hour / weekly usage shown in the status bar, per Claude account folder.
 protocol UsageProvider {
@@ -22,7 +25,9 @@ struct ClaudeOAuthUsageProvider: UsageProvider {
         let token: String
         switch Self.readAccessToken(service: service) {
         case .success(let t): token = t
-        case .failure(let message): return .unavailable(message)
+        case .failure(let message):
+            usageLog.error("usage sign-in: \(message, privacy: .public)")
+            return .unavailable(message)
         }
 
         var request = URLRequest(url: Self.endpoint, timeoutInterval: 10)
@@ -34,6 +39,7 @@ struct ClaudeOAuthUsageProvider: UsageProvider {
             let (data, response) = try await URLSession.shared.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard status == 200 else {
+                usageLog.error("usage HTTP \(status, privacy: .public): \(String(decoding: data.prefix(200), as: UTF8.self), privacy: .public)")
                 return .unavailable(status == 401
                     ? "Sign-in expired. Run claude in a terminal to refresh it."
                     : "Usage request failed (HTTP \(status)).")

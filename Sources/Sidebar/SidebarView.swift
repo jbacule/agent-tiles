@@ -35,13 +35,6 @@ struct SidebarView: View {
             }
             .scrollIndicators(.automatic)
 
-            Text("Sessions read from \(ClaudeAccounts.displayPath(store.claudeDirectory(forProfile: context.profileID)))/projects")
-                .font(Theme.monoSmall)
-                .foregroundStyle(Theme.faint)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
         }
         .background(Theme.panel)
         .sheet(item: $sheet) { kind in
