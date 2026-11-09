@@ -80,7 +80,7 @@ struct ProfileSettingsSheet: View {
         guard !trimmed.isEmpty, let i = store.profiles.firstIndex(where: { $0.id == context.profileID }) else { return }
         store.profiles[i].name = trimmed
         store.setClaudeDirectory(account, forProfile: context.profileID)
-        Task { await AgentMonitoring.refreshUsage(); await AgentMonitoring.refreshArtifacts() }
+        Task { await AgentMonitoring.refreshUsage() }
         dismiss()
     }
 }

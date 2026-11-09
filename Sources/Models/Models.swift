@@ -124,15 +124,7 @@ final class TerminalSession: Identifiable {
     var isAgent: Bool { state != .shell }
 }
 
-// MARK: - Sidebar extras (Artifacts / Schedules) and usage
-
-struct ArtifactItem: Identifiable, Hashable {
-    var id: String
-    var title: String
-    var kind: String
-    var updatedAt: Date
-    var url: URL?
-}
+// MARK: - Schedules and usage
 
 struct ScheduleItem: Identifiable, Hashable {
     var id: String
@@ -142,12 +134,6 @@ struct ScheduleItem: Identifiable, Hashable {
     var lastRunFailed: Bool
     var projectPath: String?
     var prompt: String?
-}
-
-/// Artifacts for one Claude account, or why they couldn't be read.
-enum ArtifactsStatus: Hashable {
-    case loaded([ArtifactItem])
-    case unavailable(String)
 }
 
 /// Usage for one Claude account, or why it couldn't be read.

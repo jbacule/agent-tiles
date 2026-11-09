@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// OWNER: sidebar agent. Profile switcher, projects + sessions, Artifacts, Schedules.
+/// OWNER: sidebar agent. Profile switcher, projects + sessions, Schedules.
 struct SidebarView: View {
     @Environment(AppStore.self) private var store
     @Environment(WindowContext.self) private var context
@@ -29,7 +29,6 @@ struct SidebarView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ProjectsSection(onAddFolder: { sheet = .addFolder })
-                    ArtifactsSection()
                     SchedulesSection()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

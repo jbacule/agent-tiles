@@ -1,7 +1,7 @@
 import Foundation
 import AppKit
 
-/// Detects agent state, posts notifications, loads usage/artifacts/schedules.
+/// Detects agent state, posts notifications, loads usage and schedules.
 ///
 /// Signals, in order of trust:
 /// 1. Claude Code hook events (see `HookEvents.swift`, installed only after the user clicks "Connect Claude Code").
@@ -22,7 +22,6 @@ enum AgentMonitoring {
 
     // Providers. Swap these when a real source is available.
     static var usageProvider: UsageProvider = ClaudeOAuthUsageProvider()
-    static var artifactProvider: ArtifactProvider = UnavailableArtifactProvider()
     static var scheduleProvider: ScheduleProvider = DesktopScheduleProvider()
     private static var refreshTimer: Timer?
 
@@ -57,13 +56,12 @@ enum AgentMonitoring {
         refreshTimer = r
     }
 
-    /// Reload usage, artifacts and schedules from their providers.
+    /// Reload usage and schedules from their providers.
     static func loadProviders() async {
         guard let store else { return }
         // Local sources first: usage may wait on a keychain prompt.
         store.schedules = await scheduleProvider.loadSchedules()
         await refreshUsage()
-        await refreshArtifacts()
     }
 
     /// A plain shell started Claude: track it as an agent, titled from its session when known.
@@ -74,14 +72,6 @@ enum AgentMonitoring {
         store.update(terminal.id, state: .idle)
     }
 
-    /// Reload artifacts for every Claude account folder a profile uses.
-    static func refreshArtifacts() async {
-        guard let store else { return }
-        let accounts = Set(store.profiles.map { store.claudeDirectory(forProfile: $0.id) })
-        for dir in accounts {
-            store.artifacts[dir.standardizedFileURL.path] = await artifactProvider.loadArtifacts(accountDirectory: dir)
-        }
-    }
 
     /// Reload usage for every Claude account folder a profile uses.
     static func refreshUsage() async {

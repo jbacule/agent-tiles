@@ -24,7 +24,7 @@ The `.xcodeproj` is generated; edit `project.yml` instead.
 | `Sources/Models` | Profiles, projects, Claude sessions, terminals, pane tree |
 | `Sources/Store` | `AppStore`, the shared state and actions |
 | `Sources/Theme` | Color tokens and small shared views |
-| `Sources/Sidebar`, `Sources/Sheets` | Profile switcher, projects + sessions, Artifacts, Schedules, add-folder sheet |
+| `Sources/Sidebar`, `Sources/Sheets` | Profile switcher, projects + sessions, Schedules, add-folder sheet |
 | `Sources/Center`, `Sources/Terminal` | Tabs, resizable splits, SwiftTerm PTYs |
 | `Sources/Inspector`, `Sources/StatusBar` | Agent status panel, counts and usage meters |
 | `Sources/Services` | Session discovery, agent-state detection, notifications |

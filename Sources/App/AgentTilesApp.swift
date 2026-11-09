@@ -9,7 +9,7 @@ struct AgentTilesApp: App {
         // Each layer wires itself to the store. See the files these live in.
         TerminalLayer.install(on: store)        // Sources/Terminal
         SessionDiscovery.install(on: store)     // Sources/Services (projects, sessions, folder watching)
-        AgentMonitoring.install(on: store)      // Sources/Services (agent state, notifications, usage, artifacts, schedules)
+        AgentMonitoring.install(on: store)      // Sources/Services (agent state, notifications, usage, schedules)
         _store = State(initialValue: store)
     }
 

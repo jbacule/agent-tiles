@@ -16,7 +16,7 @@
 
 - `TerminalLayer.install(on:)` creates a `TerminalBackend` (SwiftTerm `LocalProcess`) and sets `store.backend`. It forwards PTY output to `store.terminalDidOutput` and exit to `store.terminalDidExit`.
 - `SessionDiscovery.install(on:)` scans each project's Claude folder, fills `store.sessions`, reads the git branch, and watches for changes.
-- `AgentMonitoring.install(on:)` decides each terminal's `AgentState` (idle / working / needsYou / done) from Claude Code hook events and terminal output, calls `store.update(_:state:permission:)`, posts notifications, and loads usage, artifacts and schedules.
+- `AgentMonitoring.install(on:)` decides each terminal's `AgentState` (idle / working / needsYou / done) from Claude Code hook events and terminal output, calls `store.update(_:state:permission:)`, posts notifications, and loads usage and schedules.
 
 ## Transcript format (observed)
 Each line of a session `.jsonl` is a JSON object with `type`. Useful types: `custom-title` (`customTitle`), `summary` (`summary`), `last-prompt` (`lastPrompt`), `user` (`message.content`, `cwd`, `gitBranch`, `timestamp`).
