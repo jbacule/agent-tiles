@@ -24,5 +24,18 @@
 	<string>public.app-category.developer-tools</string>
 	<key>NSHumanReadableCopyright</key>
 	<string></string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Agent Tiles tab or pane</string>
+			<key>UTTypeIdentifier</key>
+			<string>dev.jbacule.agenttiles.workspace-item</string>
+		</dict>
+	</array>
 </dict>
 </plist>

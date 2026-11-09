@@ -37,6 +37,11 @@ targets:
         CFBundleVersion: "1"
         LSApplicationCategoryType: public.app-category.developer-tools
         NSHumanReadableCopyright: ""
+        # Private pasteboard type for dragging tabs and panes inside the app.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: dev.jbacule.agenttiles.workspace-item
+            UTTypeDescription: Agent Tiles tab or pane
+            UTTypeConformsTo: [public.data]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.jbacule.AgentTiles

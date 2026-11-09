@@ -6,6 +6,9 @@ struct PaneView: View {
     let terminal: TerminalSession
     let isActive: Bool
 
+    @State private var size: CGSize = .zero
+    @State private var dropEdge: PaneDropEdge?
+
     private static let radius: CGFloat = 7
 
     var body: some View {
@@ -35,8 +38,13 @@ struct PaneView: View {
                     .allowsHitTesting(false)
             }
         }
+        .overlay { PaneDropOverlay(edge: dropEdge) }
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { store.activateTerminalIfNeeded(terminal.id) })
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .onDrop(of: [WorkspaceDrag.type],
+                delegate: PaneDropDelegate(store: store, terminalID: terminal.id, profileID: terminal.profileID,
+                                           size: size, edge: $dropEdge))
     }
 }
 
@@ -88,6 +96,10 @@ private struct PaneHeader: View {
         .padding(.leading, 10)
         .padding(.trailing, 4)
         .frame(height: 30)
+        .contentShape(Rectangle())
+        // Drag the header to move the pane: onto another pane's edge, a tab, or the end of the tab bar.
+        .onDrag { WorkspaceDrag.begin(.pane(terminal.id), profileID: terminal.profileID) }
+        .help("Drag to move this pane")
     }
 }
 

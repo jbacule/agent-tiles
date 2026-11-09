@@ -10,6 +10,11 @@ Design reference: `docs/design/mockup.html` (open in a browser).
 - **Automated runs:** headless sessions (scheduled tasks, `claude -p`, SDK scripts) are grouped under a collapsed **Automated runs** row per project. They're detected by the transcript's `entrypoint` (`sdk-cli`, `sdk-py`), not by prompt text.
 - **Status bar:** terminal, working, background and awaiting-approval counts cover only the window's profile. Usage meters show that profile's Claude account.
 
+## Rearranging tabs and panes
+
+- **Tabs:** drag a tab left or right of another tab to reorder it. Drop it on a pane's edge to merge the whole tab into that split.
+- **Panes:** drag a pane by its header. Drop it on another pane's edge to split beside it, or on the middle to swap the two. Drop it on a tab to move it into that tab. Hold it over a tab briefly and that tab opens, so you can drop at an exact edge. Drop it past the last tab to give it its own tab.
+
 ## Build
 
 Requires Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).

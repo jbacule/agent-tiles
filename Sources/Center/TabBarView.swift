@@ -7,13 +7,18 @@ struct TabBarView: View {
     let profileID: UUID
     let workspace: Workspace
 
+    @State private var endTargeted = false
+    @State private var scrollWidth: CGFloat = 0
+
     var body: some View {
         let canCreate = store.defaultProjectID(for: profileID) != nil
 
         HStack(spacing: 0) {
             if !context.showSidebar {
-                // Traffic lights sit here when the sidebar is hidden.
+                // Traffic lights sit here when the sidebar is hidden; the gap drags the window.
                 Color.clear.frame(width: WindowChrome.trafficLightsWidth)
+                    .contentShape(Rectangle())
+                    .gesture(WindowDragGesture())
                 SidebarToggleButton().padding(.trailing, 4)
             }
             ScrollView(.horizontal, showsIndicators: false) {
@@ -27,9 +32,33 @@ struct TabBarView: View {
                     .buttonStyle(NewTabButtonStyle())
                     .disabled(!canCreate)
                     .help("New terminal tab")
+                    // Empty space after the tabs: the only part of the tab bar that drags the window,
+                    // and the drop target for "past the last tab".
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .gesture(WindowDragGesture())
+                        .overlay(alignment: .leading) {
+                            Theme.accent.frame(width: 2).opacity(endTargeted ? 1 : 0).allowsHitTesting(false)
+                        }
+                        .onDrop(of: [WorkspaceDrag.type],
+                                delegate: TabBarEndDropDelegate(store: store, profileID: profileID,
+                                                                isTargeted: $endTargeted))
                 }
                 .frame(height: WindowChrome.topBarHeight)
+                // Fill the visible width so the empty space reaches the split buttons.
+                .frame(minWidth: scrollWidth, alignment: .leading)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { scrollWidth = $0 }
+
+            // Always-visible drag strip, so the window can still be moved when tabs fill the bar.
+            Color.clear
+                .frame(width: 32)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(WindowDragGesture())
+                .onDrop(of: [WorkspaceDrag.type],
+                        delegate: TabBarEndDropDelegate(store: store, profileID: profileID, isTargeted: $endTargeted))
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
 
             HStack(spacing: 2) {
@@ -55,8 +84,6 @@ struct TabBarView: View {
             .padding(.leading, 2).padding(.trailing, 8)
         }
         .frame(height: WindowChrome.topBarHeight)
-        // The title bar is hidden, so the tab bar is where the window is dragged from.
-        .gesture(WindowDragGesture())
         // The bottom border sits under the tabs; the active tab paints over it to blend into the content.
         .background(alignment: .bottom) {
             ZStack(alignment: .bottom) {
@@ -73,6 +100,9 @@ private struct TabItemView: View {
     let isActive: Bool
     let profileID: UUID
     @State private var hovering = false
+    @State private var width: CGFloat = 0
+    @State private var dropIndicator: TabDropIndicator?
+    @State private var switchTask: Task<Void, Never>?
 
     var body: some View {
         HStack(spacing: 7) {
@@ -98,10 +128,21 @@ private struct TabItemView: View {
         .frame(maxWidth: 220, maxHeight: .infinity)
         .frame(height: 36)
         .background(isActive ? Theme.bg : Color.clear)
+        .background(dropIndicator == .into ? Theme.accent.opacity(0.16) : Color.clear)
         .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
+        .overlay(alignment: dropIndicator == .before ? .leading : .trailing) {
+            if dropIndicator == .before || dropIndicator == .after {
+                Theme.accent.frame(width: 2).allowsHitTesting(false)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { store.selectTab(tab.id, in: profileID) }
         .onHover { hovering = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onDrag { WorkspaceDrag.begin(.tab(tab.id), profileID: profileID) }
+        .onDrop(of: [WorkspaceDrag.type],
+                delegate: TabDropDelegate(store: store, tabID: tab.id, profileID: profileID, width: width,
+                                          indicator: $dropIndicator, switchTask: $switchTask))
     }
 }
 
