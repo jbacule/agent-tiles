@@ -8,7 +8,7 @@ import SwiftTerm
 /// and iTerm, this:
 /// - sends wheel events as mouse buttons 4/5 when the program enabled mouse reporting;
 /// - otherwise, on the alternate screen, sends ↑/↓ arrow keys ("alternate scroll");
-/// - otherwise lets SwiftTerm scroll the scrollback as before.
+/// - otherwise lets SwiftTerm scroll the scrollback as before, and flashes the pane's `OverlayScroller`.
 @MainActor
 final class TerminalScrollMonitor {
     private var monitor: Any?
@@ -27,7 +27,11 @@ final class TerminalScrollMonitor {
         guard let view = Self.terminalView(under: event) else { return false }
         let terminal = view.getTerminal()
         let reportsMouse = view.allowMouseReporting && terminal.mouseMode != .off
-        guard reportsMouse || terminal.isCurrentBufferAlternate else { return false }
+        guard reportsMouse || terminal.isCurrentBufferAlternate else {
+            // SwiftTerm scrolls the scrollback; show the overlay scrollbar once it has moved.
+            DispatchQueue.main.async { (view.superview as? TerminalContainerView)?.scroller.flash() }
+            return false
+        }
 
         let lines = wholeLines(for: event, view: view)
         guard lines != 0 else { return true }

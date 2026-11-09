@@ -43,7 +43,11 @@ final class TerminalContainerView: NSView {
         super.init(frame: frameRect)
         // The terminal view extends past the right edge to hide SwiftTerm's reserved scroller strip.
         clipsToBounds = true
+        addSubview(scroller)
     }
+
+    /// Thin scrollbar shown while the scrollback is scrolled (see `TerminalScrollMonitor`).
+    let scroller = OverlayScroller()
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -67,8 +71,9 @@ final class TerminalContainerView: NSView {
     private func attach(_ view: AgentTerminalView) {
         if view.superview !== self {
             view.removeFromSuperview()
-            addSubview(view)
+            addSubview(view, positioned: .below, relativeTo: scroller)
         }
+        scroller.terminal = view
         layoutTerminal()
         view.needsDisplay = true
     }
@@ -94,6 +99,7 @@ final class TerminalContainerView: NSView {
         if let id = terminalID { Self.unregister(self, from: id) }
         if let view, view.superview === self { view.removeFromSuperview() }
         terminalView = nil
+        scroller.terminal = nil
         terminalID = nil
         // Hand the terminal to the pane that still shows it, if any.
         if let view, let next = Self.newest(for: view.terminalID), next.terminalView === view {
@@ -117,6 +123,8 @@ final class TerminalContainerView: NSView {
         // The grid ends `inset` from the right edge; the reserved scroller strip lies beyond it, clipped.
         frame.size.width += AgentTerminalView.reservedScrollerWidth
         if view.frame != frame, frame.width > 0, frame.height > 0 { view.frame = frame }
+        scroller.frame = NSRect(x: bounds.maxX - OverlayScroller.width, y: inset.height,
+                                width: OverlayScroller.width, height: max(bounds.height - inset.height * 2, 0))
     }
 
     private func focusSoon() {
