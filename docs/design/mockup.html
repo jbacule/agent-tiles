@@ -1,0 +1,884 @@
+<title>Agent Tiles</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: native macOS three-column window — sidebar (profiles, projects+sessions, artifacts, schedules) | tabbed, splittable terminals | agent inspector. Dark-first, SF system faces to match a SwiftUI build. */
+:root{
+  --tl-r:#ff5f57; --tl-y:#febc2e; --tl-g:#28c840;
+  --bg:#0b0d12; --panel:#12151c; --pane:#0d1016; --raise:#191d27; --line:#232836; --line2:#2d3344;
+  --fg:#d8dce7; --muted:#878ea2; --faint:#5a6175;
+  --accent:#86a8ff; --accent-ink:#0b0d12; --accent-soft:rgba(134,168,255,.14);
+  --attn:#f2b24e; --attn-soft:rgba(242,178,78,.13);
+  --run:#53c4d8; --run-soft:rgba(83,196,216,.12);
+  --done:#71d093; --done-soft:rgba(113,208,147,.12);
+  --idle:#8a91a6; --err:#ef7171;
+  --ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme: light){ :root:not([data-theme="dark"]){
+  --bg:#e7eaf0; --panel:#f5f6f9; --pane:#ffffff; --raise:#eceff5; --line:#dadfe8; --line2:#c9cfdc;
+  --fg:#1a1e29; --muted:#5d6579; --faint:#8b92a5;
+  --accent:#3559cc; --accent-ink:#ffffff; --accent-soft:rgba(53,89,204,.10);
+  --attn:#a86a0c; --attn-soft:rgba(214,145,30,.14);
+  --run:#0c7f95; --run-soft:rgba(12,127,149,.10);
+  --done:#1f7f47; --done-soft:rgba(31,127,71,.10);
+  --idle:#7a8297; --err:#c53b3b; color-scheme:light } }
+:root[data-theme="light"]{
+  --bg:#e7eaf0; --panel:#f5f6f9; --pane:#ffffff; --raise:#eceff5; --line:#dadfe8; --line2:#c9cfdc;
+  --fg:#1a1e29; --muted:#5d6579; --faint:#8b92a5;
+  --accent:#3559cc; --accent-ink:#ffffff; --accent-soft:rgba(53,89,204,.10);
+  --attn:#a86a0c; --attn-soft:rgba(214,145,30,.14);
+  --run:#0c7f95; --run-soft:rgba(12,127,149,.10);
+  --done:#1f7f47; --done-soft:rgba(31,127,71,.10);
+  --idle:#7a8297; --err:#c53b3b; color-scheme:light }
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font:13px/1.45 var(--ui);overflow:hidden;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+svg{display:block;flex:none}
+.mono{font-family:var(--mono)}
+
+.app{height:100%;display:grid;grid-template-rows:40px minmax(0,1fr) 26px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel);position:relative}
+
+/* title bar */
+.bar{display:flex;align-items:center;gap:10px;padding:0 10px;border-bottom:1px solid var(--line);min-width:0}
+.lights{display:flex;gap:8px;padding:0 6px 0 2px}
+.lights i{width:12px;height:12px;border-radius:50%;background:var(--tl-r)}
+.lights i:nth-child(2){background:var(--tl-y)} .lights i:nth-child(3){background:var(--tl-g)}
+.scroll{flex:1;overflow:auto;min-height:0}
+.tree{padding:0 6px 6px}
+.side-sec{padding:0 6px 6px;border-top:1px solid var(--line)}
+.side-sec .sec-h{padding-left:6px;padding-right:4px}
+.sec-h.acc{width:100%;text-align:left;border-radius:6px;margin-top:4px;padding-top:6px;padding-bottom:6px}
+.sec-h.acc:hover{color:var(--fg);background:var(--raise)}
+.acc-car{display:inline-flex;margin-left:-2px;transition:transform .15s}
+.side-sec.closed .acc-car{transform:rotate(-90deg)}
+.side-sec.closed > div{display:none}
+.acc-ct{font:11px var(--mono);letter-spacing:0;text-transform:none}
+.item{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;cursor:pointer;min-width:0}
+.item:hover{background:var(--raise)}
+.item .ico{width:22px;height:22px;border-radius:5px;display:grid;place-items:center;background:var(--raise);color:var(--muted);flex:none}
+.item:hover .ico{background:var(--panel)}
+.item .tx{flex:1;min-width:0}
+.item .t1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .t2{font:11px var(--mono);color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .t2 .bad{color:var(--err)}
+.item .acts{display:none}
+.item:hover .acts{display:flex}
+.item .acts .btn{height:22px;padding:0 7px;font-size:11px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;letter-spacing:.01em;white-space:nowrap}
+.brand i{width:18px;height:18px;border-radius:5px;background:var(--accent);display:grid;place-items:center;color:var(--accent-ink);font:600 10px var(--mono);font-style:normal}
+.crumb{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.crumb b{color:var(--fg);font-weight:500}
+.bar .sp{flex:1}
+.ib{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--muted)}
+.ib:hover{background:var(--raise);color:var(--fg)}
+.ib.on{color:var(--fg);background:var(--raise)}
+.pill-attn{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:12px;background:var(--attn-soft);color:var(--attn);font-weight:500;font-size:12px;white-space:nowrap}
+.pill-attn[hidden]{display:none}
+
+/* body grid */
+.body{display:grid;grid-template-columns:250px minmax(0,1fr) 284px;min-height:0}
+.app.noL .body{grid-template-columns:0 minmax(0,1fr) 284px}
+.app.noR .body{grid-template-columns:250px minmax(0,1fr) 0}
+.app.noL.noR .body{grid-template-columns:0 minmax(0,1fr) 0}
+.app.noL .left,.app.noR .right{visibility:hidden}
+.left,.right{min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden;background:var(--panel)}
+.left{border-right:1px solid var(--line)}
+.right{border-left:1px solid var(--line)}
+
+.sec-h{display:flex;align-items:center;gap:6px;padding:10px 10px 6px 12px;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);font-weight:500}
+.sec-h .sp{flex:1}
+.sec-h .ib{width:22px;height:22px}
+
+/* profiles */
+.profiles{display:flex;gap:6px;padding:10px 10px 4px;flex-wrap:wrap}
+.prof{position:relative;display:flex;align-items:center;gap:7px;height:30px;padding:0 10px 0 4px;border-radius:7px;border:1px solid var(--line);color:var(--muted);font-weight:500}
+.prof:hover{border-color:var(--line2);color:var(--fg)}
+.prof.on{background:var(--raise);border-color:var(--line2);color:var(--fg)}
+.prof .av{width:22px;height:22px;border-radius:5px;display:grid;place-items:center;font:600 11px var(--mono);background:var(--accent-soft);color:var(--accent)}
+.prof .bdg{position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;border-radius:8px;padding:0 4px;background:var(--attn);color:var(--bg);font:600 10px/16px var(--mono);text-align:center}
+.prof.add{padding:0 8px;border-style:dashed}
+.psw{position:relative;flex:1;min-width:0}
+.psw-btn{display:flex;align-items:center;gap:9px;width:100%;padding:6px 8px 6px 6px;border-radius:8px;border:1px solid var(--line);text-align:left}
+.psw-btn:hover,.psw.open .psw-btn{background:var(--raise);border-color:var(--line2)}
+.psw-btn .av{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;font:600 12px var(--mono);background:var(--accent-soft);color:var(--accent);flex:none;position:relative}
+.psw-btn .nm{flex:1;min-width:0}
+.psw-btn .n1{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.psw-btn .n2{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.psw-btn .n2 .w{color:var(--attn)}
+.psw-btn .other{position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:var(--attn);border:2px solid var(--panel)}
+.psw-btn .chev{color:var(--faint)}
+.pmenu{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:25;background:var(--raise);border:1px solid var(--line2);border-radius:8px;padding:4px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+.pmenu .mi{display:flex;align-items:center;gap:9px;width:100%;padding:6px 8px;border-radius:5px;text-align:left}
+.pmenu .mi:hover{background:var(--accent-soft)}
+.pmenu .mi .av{width:22px;height:22px;border-radius:5px;display:grid;place-items:center;font:600 11px var(--mono);background:var(--accent-soft);color:var(--accent);flex:none}
+.pmenu .mi .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pmenu .mi .ck{color:var(--accent);width:14px}
+.pmenu .mi kbd{font:11px var(--mono);color:var(--faint)}
+.pmenu .mi .bdg{min-width:18px;height:18px;border-radius:9px;padding:0 5px;background:var(--attn-soft);color:var(--attn);font:600 11px/18px var(--mono);text-align:center}
+.pmenu hr{border:0;border-top:1px solid var(--line2);margin:4px 2px}
+.pmenu .mi.sub{color:var(--muted)}
+.pmenu .mi{cursor:pointer}
+.pmenu .mi .win{display:none;width:22px;height:20px;border-radius:5px;place-items:center;color:var(--muted)}
+.pmenu .mi .win:hover{color:var(--fg);background:var(--panel)}
+.pmenu .mi:hover .win,.pmenu .mi:focus-within .win{display:grid}
+.pmenu .mi:hover kbd,.pmenu .mi:focus-within kbd,.pmenu .mi.isopen kbd{display:none}
+.pmenu .mi .win.open{display:grid;color:var(--accent);background:var(--accent-soft)}
+.pmenu .hint{font-size:10.5px;color:var(--faint);padding:4px 8px 2px}
+.ctx{position:absolute;left:58%;z-index:26;min-width:190px;background:var(--raise);border:1px solid var(--line2);border-radius:7px;padding:4px;box-shadow:0 12px 32px rgba(0,0,0,.4)}
+.ctx button{display:flex;justify-content:space-between;gap:12px;width:100%;padding:5px 8px;border-radius:4px;text-align:left;font-size:12.5px}
+.ctx button:hover:not(:disabled){background:var(--accent);color:var(--accent-ink)}
+.ctx button:disabled{color:var(--faint);cursor:default}
+.ctx kbd{font:11px var(--mono);opacity:.6}
+
+/* project tree */
+.proj{margin-top:2px}
+.proj-h{display:flex;align-items:center;gap:6px;width:100%;padding:6px 6px;border-radius:6px;text-align:left}
+.proj-h:hover{background:var(--raise)}
+.proj-h .car{color:var(--faint);transition:transform .15s}
+.proj.closed .car{transform:rotate(-90deg)}
+.proj-h .nm{font-weight:500;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.proj-h{cursor:pointer}
+.proj-h .ct{font:11px var(--mono);color:var(--faint);min-width:12px;text-align:right}
+.proj-h .nt{width:22px;height:22px;margin:-3px 0;visibility:hidden}
+.proj-h:hover .nt,.proj-h:focus-within .nt{visibility:visible}
+.proj-h .nt:hover{background:var(--panel)}
+.proj-path{font:11px var(--mono);color:var(--faint);padding:0 8px 4px 26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.proj.closed .sess-list,.proj.closed .proj-path{display:none}
+.sess{display:flex;align-items:center;gap:8px;padding:5px 6px 5px 26px;border-radius:6px;cursor:pointer;position:relative}
+.sess:hover{background:var(--raise)}
+.sess.cur{background:var(--accent-soft)}
+.sess .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.sess.live .t{color:var(--fg)}
+.sess .tm{font:11px var(--mono);color:var(--faint)}
+.sess .acts{display:none;gap:2px}
+.sess:hover .acts{display:flex}
+.sess:hover .tm{display:none}
+.sess .acts .ib{width:22px;height:22px}
+.proj-new{display:flex;align-items:center;gap:8px;padding:5px 6px 5px 26px;color:var(--faint);border-radius:6px;width:100%;text-align:left;font-size:12px}
+.proj-new:hover{color:var(--fg);background:var(--raise)}
+.left-foot{border-top:1px solid var(--line);padding:8px 12px;font:11px/1.4 var(--mono);color:var(--faint)}
+
+/* state dots */
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--faint);opacity:.5}
+.dot.idle{background:var(--idle);opacity:1}
+.dot.run{background:var(--run);opacity:1;box-shadow:0 0 0 0 var(--run);animation:pulse 1.6s infinite}
+.dot.attn{background:var(--attn);opacity:1}
+.dot.done{background:var(--done);opacity:1}
+.dot.shell{background:transparent;border:1.5px solid var(--faint);opacity:1}
+@keyframes pulse{0%{box-shadow:0 0 0 0 var(--run-soft)}70%{box-shadow:0 0 0 6px transparent}100%{box-shadow:0 0 0 0 transparent}}
+
+/* center */
+.center{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg);position:relative}
+.tabs{display:flex;align-items:stretch;height:36px;border-bottom:1px solid var(--line);background:var(--panel);min-width:0}
+.tablist{display:flex;overflow-x:auto;min-width:0;scrollbar-width:none}
+.tablist::-webkit-scrollbar{display:none}
+.tab{display:flex;align-items:center;gap:7px;padding:0 8px 0 12px;border-right:1px solid var(--line);color:var(--muted);white-space:nowrap;max-width:220px;position:relative}
+.tab:hover{color:var(--fg)}
+.tab.on{background:var(--bg);color:var(--fg)}
+.tab.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:var(--bg)}
+.tab .tn{overflow:hidden;text-overflow:ellipsis}
+.tab .dots{display:flex;gap:3px}
+.tab .dots .dot{width:6px;height:6px;animation:none}
+.tab .x{width:20px;height:20px;border-radius:4px;display:grid;place-items:center;opacity:0}
+.tab:hover .x,.tab.on .x{opacity:.7}
+.tab .x:hover{background:var(--raise);opacity:1}
+.tabs .tools{display:flex;align-items:center;gap:2px;padding:0 6px;margin-left:auto;border-left:1px solid var(--line)}
+.tabs .newt{display:grid;place-items:center;width:36px;color:var(--muted)}
+.tabs .newt:hover{color:var(--fg);background:var(--raise)}
+
+.panes{flex:1;min-height:0;display:flex;padding:6px}
+.split{display:flex;flex:1;min-width:0;min-height:0}
+.split.col{flex-direction:column}
+.cell{display:flex;min-width:0;min-height:0;overflow:hidden}
+.gut{flex:none;position:relative;width:7px;cursor:col-resize;touch-action:none}
+.split.col > .gut{width:auto;height:7px;cursor:row-resize}
+.gut::after{content:"";position:absolute;inset:0 3px;border-radius:1px;background:transparent;transition:background .12s}
+.split.col > .gut::after{inset:3px 0}
+.gut:hover::after,.gut.drag::after{background:var(--accent)}
+body.resizing,body.resizing *{user-select:none}
+body.resizing.row-r,body.resizing.row-r *{cursor:col-resize!important}
+body.resizing.col-r,body.resizing.col-r *{cursor:row-resize!important}
+.pane{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--pane);border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.pane.act{border-color:var(--line2);box-shadow:0 0 0 1px var(--accent-soft)}
+.pane.attn{border-color:var(--attn)}
+.ph{display:flex;align-items:center;gap:8px;height:30px;padding:0 4px 0 10px;border-bottom:1px solid var(--line);min-width:0;font-size:12px}
+.ph .pt{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ph .pm{font:11px var(--mono);color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ph .st{font:11px var(--mono);padding:1px 6px;border-radius:4px;white-space:nowrap}
+.st.run{color:var(--run);background:var(--run-soft)} .st.attn{color:var(--attn);background:var(--attn-soft)}
+.st.done{color:var(--done);background:var(--done-soft)} .st.idle{color:var(--idle);background:var(--raise)} .st.shell{color:var(--muted);background:var(--raise)}
+.ph .sp{flex:1}
+.ph .ib{width:24px;height:24px}
+.out{flex:1;overflow:auto;padding:8px 12px;font:12px/1.6 var(--mono);white-space:pre-wrap;word-break:break-word}
+.l-dim{color:var(--faint)} .l-tool{color:var(--fg)} .l-tool b{color:var(--accent);font-weight:500}
+.l-ok{color:var(--done)} .l-warn{color:var(--attn)} .l-err{color:var(--err)} .l-think{color:var(--run)}
+.l-user{color:var(--fg);background:var(--raise);display:block;padding:2px 6px;border-radius:4px;margin:4px 0}
+.l-cmd{color:var(--fg)} .l-cmd span{color:var(--accent)}
+.ask{margin:0 10px 8px;border:1px solid var(--attn);background:var(--attn-soft);border-radius:6px;padding:9px 10px;font-size:12px}
+.ask .q{color:var(--attn);font-weight:500;margin-bottom:4px}
+.ask code{font:12px var(--mono);color:var(--fg);display:block;margin-bottom:8px;word-break:break-all}
+.ask .row{display:flex;gap:6px;flex-wrap:wrap}
+.btn{height:26px;padding:0 10px;border-radius:5px;border:1px solid var(--line2);background:var(--panel);font-size:12px;font-weight:500;white-space:nowrap}
+.btn:hover{border-color:var(--fg)}
+.btn.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn kbd{font:11px var(--mono);opacity:.6;margin-right:5px}
+.in{display:flex;align-items:center;gap:8px;padding:6px 12px 8px;border-top:1px solid var(--line);font:12px var(--mono)}
+.in .pr{color:var(--accent);white-space:nowrap}
+.in input{flex:1;min-width:0;background:none;border:0;color:var(--fg);font:12px var(--mono);outline:none;padding:4px 0}
+.in input::placeholder{color:var(--faint)}
+.empty{flex:1;display:grid;place-items:center;text-align:center;color:var(--muted);padding:20px}
+.empty h3{margin:0 0 6px;font-size:15px;color:var(--fg);font-weight:600}
+.empty p{margin:0 0 14px;max-width:38ch}
+
+/* right */
+.scope{display:flex;margin:0 10px 8px;border:1px solid var(--line);border-radius:6px;padding:2px;gap:2px}
+.scope button{flex:1;height:24px;border-radius:4px;font-size:12px;color:var(--muted)}
+.scope button.on{background:var(--raise);color:var(--fg)}
+.tally{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:0 10px 10px;border-bottom:1px solid var(--line)}
+.tally div{border-radius:6px;padding:6px 7px;background:var(--raise)}
+.tally b{display:block;font:500 16px var(--mono);font-variant-numeric:tabular-nums}
+.tally span{font-size:10.5px;color:var(--muted);letter-spacing:.02em}
+.tally .a b{color:var(--attn)} .tally .r b{color:var(--run)} .tally .d b{color:var(--done)} .tally .i b{color:var(--idle)}
+.feed{flex:1;overflow:auto;padding:0 8px 12px}
+.grp{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);padding:12px 4px 6px;display:flex;justify-content:space-between}
+.card{border:1px solid var(--line);border-radius:7px;padding:8px 9px;margin-bottom:6px;background:var(--pane);cursor:pointer}
+.card:hover{border-color:var(--line2)}
+.card.attn{border-color:var(--attn);background:linear-gradient(var(--attn-soft),var(--attn-soft)),var(--pane)}
+.card .top{display:flex;align-items:center;gap:7px;min-width:0}
+.card .ti{font-weight:500;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .meta{font:11px var(--mono);color:var(--faint);margin:2px 0 0 15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .last{font:11px/1.45 var(--mono);color:var(--muted);margin:5px 0 0 15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .last.w{color:var(--attn);white-space:normal;word-break:break-all}
+.card .row{display:flex;gap:5px;margin:8px 0 0 15px;flex-wrap:wrap}
+.card .btn{height:24px;padding:0 8px;font-size:11.5px}
+.chip{font:10.5px var(--mono);padding:1px 5px;border-radius:4px;background:var(--raise);color:var(--muted);white-space:nowrap}
+.chip.bg{color:var(--accent);background:var(--accent-soft)}
+.none{color:var(--faint);font-size:12px;padding:2px 4px 4px}
+
+/* status bar */
+.foot{display:flex;align-items:center;gap:14px;padding:0 12px;border-top:1px solid var(--line);font:11px var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden}
+.foot .sp{flex:1}
+.foot .w{color:var(--attn)}
+.use{display:inline-flex;align-items:center;gap:6px;cursor:default}
+.use b{font-weight:500;color:var(--fg);font-variant-numeric:tabular-nums;min-width:3ch;text-align:right}
+.mtr{width:56px;height:5px;border-radius:3px;background:var(--raise);overflow:hidden;display:block}
+.mtr i{display:block;height:100%;background:var(--accent);border-radius:3px}
+.use.mid .mtr i{background:var(--attn)} .use.mid b{color:var(--attn)}
+.use.hi .mtr i{background:var(--err)} .use.hi b{color:var(--err)}
+
+/* toasts */
+.toasts{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:8px;z-index:20;max-width:min(320px,calc(100% - 24px))}
+.toast{display:flex;gap:10px;align-items:flex-start;background:var(--raise);border:1px solid var(--line2);border-radius:8px;padding:9px 11px;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer;animation:tin .2s ease-out}
+.toast .dot{margin-top:5px}
+.toast b{display:block;font-weight:500}
+.toast span{font-size:12px;color:var(--muted)}
+@keyframes tin{from{transform:translateY(6px);opacity:.4}to{transform:none;opacity:1}}
+
+/* modal */
+.scrim{position:absolute;inset:0;background:rgba(5,7,12,.55);display:grid;place-items:center;z-index:40;padding:16px}
+.modal{width:min(480px,100%);background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:16px;box-shadow:0 20px 60px rgba(0,0,0,.35);max-height:100%;overflow:auto}
+.modal h2{margin:0 0 4px;font-size:15px;font-weight:600}
+.modal .sub{color:var(--muted);margin:0 0 14px;font-size:12.5px}
+.fld{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
+.fld label{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+.fld input,.fld select{height:32px;border-radius:6px;border:1px solid var(--line2);background:var(--pane);color:var(--fg);padding:0 10px;font:12.5px var(--mono);min-width:0}
+.enc{font:11.5px var(--mono);color:var(--muted);background:var(--pane);border:1px dashed var(--line2);border-radius:6px;padding:8px 10px;word-break:break-all}
+.enc em{font-style:normal;color:var(--accent)}
+.found{margin-top:10px;display:flex;flex-direction:column;gap:4px}
+.found div{display:flex;gap:8px;align-items:center;font-size:12.5px;padding:5px 8px;border-radius:5px;background:var(--raise)}
+.found .tm{margin-left:auto;font:11px var(--mono);color:var(--faint)}
+.found p{margin:0;color:var(--muted);font-size:12.5px}
+.mfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.mfoot .btn{height:30px;padding:0 14px}
+
+@media (max-width: 900px){
+  body{padding-block:8px}
+  .body,.app.noL .body,.app.noR .body,.app.noL.noR .body{grid-template-columns:minmax(0,1fr)}
+  .left,.right{position:absolute;top:40px;bottom:26px;width:min(300px,86%);z-index:30;box-shadow:0 10px 40px rgba(0,0,0,.4)}
+  .left{left:0} .right{right:0}
+  .center{grid-column:1;grid-row:1}
+  .split{flex-direction:column}
+  .split > .gut{width:auto;height:7px;cursor:row-resize}
+  .split > .gut::after{inset:3px 0}
+  .crumb{display:none}
+}
+@media (prefers-reduced-motion: reduce){ .dot.run{animation:none} .toast{animation:none} .proj-h .car{transition:none} }
+</style>
+
+<div class="app" id="app">
+  <div class="bar">
+    <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+    <button class="ib on" id="tgL" data-act="toggleL" aria-label="Toggle projects panel" title="Projects panel"></button>
+    <div class="brand"><i>&gt;_</i>Agent Tiles</div>
+    <div class="crumb" id="crumb"></div>
+    <div class="sp"></div>
+    <button class="pill-attn" id="attnPill" data-act="nextAttn" hidden></button>
+    <button class="ib on" id="tgR" data-act="toggleR" aria-label="Toggle status panel" title="Status panel"></button>
+  </div>
+  <div class="body">
+    <aside class="left">
+      <div class="profiles" id="profiles"></div>
+      <div class="scroll">
+        <div class="sec-h">Projects<span class="sp"></span><button class="ib" data-act="addFolder" title="Add folder" aria-label="Add folder" id="addFolderBtn"></button></div>
+        <div class="tree" id="tree"></div>
+        <div class="side-sec" id="sec-artifacts"><button class="sec-h acc" data-act="toggleSec" data-id="artifacts" aria-expanded="true" aria-controls="artifacts"><span class="acc-car"></span>Artifacts<span class="sp"></span><span class="acc-ct" id="ct-artifacts"></span></button><div id="artifacts"></div></div>
+        <div class="side-sec" id="sec-schedules"><button class="sec-h acc" data-act="toggleSec" data-id="schedules" aria-expanded="true" aria-controls="schedules"><span class="acc-car"></span>Schedules<span class="sp"></span><span class="acc-ct" id="ct-schedules"></span></button><div id="schedules"></div></div>
+      </div>
+      <div class="left-foot">Sessions read from<br>~/.claude/projects/&lt;encoded-path&gt;/*.jsonl</div>
+    </aside>
+    <main class="center">
+      <div class="tabs">
+        <div class="tablist" id="tabs"></div>
+        <button class="newt" data-act="newTab" title="New terminal tab" aria-label="New terminal tab" id="newTabBtn"></button>
+        <div class="tools">
+          <button class="ib" data-act="splitR" title="Split right" aria-label="Split active pane right" id="sR"></button>
+          <button class="ib" data-act="splitD" title="Split down" aria-label="Split active pane down" id="sD"></button>
+        </div>
+      </div>
+      <div class="panes" id="panes"></div>
+      <div class="toasts" id="toasts"></div>
+    </main>
+    <aside class="right">
+      <div class="sec-h">Agents</div>
+      <div class="scope" id="scope">
+        <button data-act="scope" data-v="profile" class="on">This profile</button>
+        <button data-act="scope" data-v="all">All profiles</button>
+      </div>
+      <div class="tally" id="tally"></div>
+      <div class="feed" id="feed"></div>
+    </aside>
+  </div>
+  <div class="foot" id="foot"></div>
+  <div id="modalRoot"></div>
+</div>
+
+<script>
+(() => {
+const I = {
+  plus:'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10"/></svg>',
+  x:'<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  sR:'<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M8 2.5v11"/></svg>',
+  sD:'<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 8h13"/></svg>',
+  tab:'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="3.5" width="13" height="10" rx="1.5"/><path d="M1.5 6.5h13M5 3.5V1.8"/></svg>',
+  car:'<svg class="car" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>',
+  folder:'<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 4.5a1 1 0 011-1h3.3l1.5 1.5h6.2a1 1 0 011 1v6.5a1 1 0 01-1 1h-11a1 1 0 01-1-1z"/><path d="M8 7.5v3.5M6.25 9.25h3.5"/></svg>',
+  bg:'<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 6.5V3h3.5M13 9.5V13H9.5M3 3l4.5 4.5M13 13L8.5 8.5"/></svg>',
+  kill:'<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2v5"/><path d="M4.5 4.2a5 5 0 107 0"/></svg>',
+  pL:'<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M5.5 2.5v11"/></svg>',
+  pR:'<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M10.5 2.5v11"/></svg>',
+  bell:'<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 11V7a4 4 0 018 0v4l1 1.5H3z"/><path d="M6.5 14h3"/></svg>',
+};
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pick = a => a[Math.floor(Math.random()*a.length)];
+const rnd = (a,b) => a + Math.floor(Math.random()*(b-a+1));
+let uid = 1; const nid = p => p + (uid++);
+const hex = () => Math.random().toString(16).slice(2,10);
+const encode = p => p.replace(/[^a-zA-Z0-9]/g,'-');
+const HOME = '/Users/jobacx';
+const tilde = p => p.startsWith(HOME) ? '~' + p.slice(HOME.length) : p;
+
+$('#tgL').innerHTML = I.pL; $('#tgR').innerHTML = I.pR; $('#addFolderBtn').innerHTML = I.folder;
+$('#newTabBtn').innerHTML = I.plus; $('#sR').innerHTML = I.sR; $('#sD').innerHTML = I.sD;
+
+/* ---------- model ---------- */
+const S = { profile:'p1', scope:'profile', order:[], profiles:{}, porder:[], projects:{}, sessions:{}, terms:{} };
+function addProfile(name){ const id = nid('p'); S.profiles[id] = {id, name, tabs:[], activeTab:null, activePane:null}; S.order.push(id); return id; }
+function addProject(profile, path, branch){ const id = nid('pr'); S.projects[id] = {id, profile, path, name:path.split('/').filter(Boolean).pop(), branch, open:true, sessions:[]}; S.porder.push(id); return id; }
+function addSession(pid, title, updated){ const id = nid('s'); S.sessions[id] = {id, project:pid, title, updated, state:'idle', term:null, uuid:hex(), ask:null, last:''}; S.projects[pid].sessions.unshift(id); return id; }
+function makeTerm(profile, project, session){ const id = nid('t'); S.terms[id] = {id, profile, project, session, lines:[], bg:false, steps:0}; if(session) S.sessions[session].term = id; return id; }
+const termState = t => t.session ? S.sessions[t.session].state : 'shell';
+const STATE_LABEL = {run:'working', attn:'needs you', done:'completed', idle:'waiting', shell:'zsh'};
+
+const FILES = {
+  'collage-photos':['src/components/Collage.tsx','src/lib/masonry.ts','src/hooks/useDragSort.ts','app/gallery/page.tsx','src/lib/exif.ts'],
+  'hoops-and-racket':['src/routes/book/+page.svelte','src/lib/slots.ts','src/lib/stripe.ts','prisma/schema.prisma'],
+  'jasper':['content/cases/rebrand.mdx','src/components/CaseHero.astro','src/layouts/Case.astro'],
+  'pugong':['src/sketch/canvas.ts','src/sketch/brush.ts','src/App.tsx'],
+  'veritrust-einvoice':['src/eis/submit.ts','src/eis/queue.ts','src/validation/tin.ts','tests/eis.spec.ts','src/routes/invoices.ts'],
+  'pg-puremart':['src/jobs/inventory-sync.ts','src/pos/receipt.tsx','src/db/stock.sql'],
+};
+const filesFor = t => FILES[S.projects[t.project].name] || ['src/index.ts','src/app.ts','README.md'];
+function gen(t){
+  const f = pick(filesFor(t)), r = Math.random();
+  if(r < .22) return [['think', `✻ Thinking… (${rnd(3,40)}s · ↓ ${(Math.random()*6+.4).toFixed(1)}k tokens)`]];
+  if(r < .45) return [['tool', `⏺ <b>Read</b>(${f})`], ['dim', `  ⎿  Read ${rnd(40,420)} lines`]];
+  if(r < .70) return [['tool', `⏺ <b>Update</b>(${f})`], ['dim', `  ⎿  Updated ${f} with ${rnd(2,48)} additions and ${rnd(0,20)} removals`]];
+  if(r < .85) { const n = rnd(12,96); return [['tool', `⏺ <b>Bash</b>(pnpm test)`], ['ok', `  ⎿  ${n} passed, 0 failed (${(Math.random()*9+1).toFixed(1)}s)`]]; }
+  return [['tool', `⏺ <b>Search</b>(pattern: "${pick(['useEffect','TODO','retry','export function','fetch('])}")`], ['dim', `  ⎿  Found ${rnd(2,19)} files`]];
+}
+const ASKS = t => { const p = S.projects[t.project]; return [
+  `Bash(git push origin ${p.branch})`, `Bash(pnpm add ${pick(['zod','date-fns','p-retry','sharp'])})`,
+  `Edit(.env.local)`, `Bash(rm -rf .next node_modules/.cache)`, `Bash(pnpm prisma migrate dev)`]; };
+const SUMMARIES = ['Done. Changes are in place and the test suite passes.','Done. 4 files changed; I left a note on one edge case in the PR description.','Finished. Build passes locally; nothing pushed yet.'];
+
+function push(t, cls, text){ t.lines.push([cls, text]); if(t.lines.length > 300) t.lines.splice(0, t.lines.length-300); if(t.session && cls !== 'dim') S.sessions[t.session].last = text.replace(/<[^>]+>/g,''); }
+function header(t){
+  const s = S.sessions[t.session], p = S.projects[t.project];
+  push(t,'cmd', `<span>${esc(tilde(p.path))}</span> ❯ claude --resume ${s.uuid}`);
+  push(t,'dim', `╭ Claude Code · ${esc(tilde(p.path))} · ${esc(p.branch)}`);
+  push(t,'dim', `╰ Resumed “${esc(s.title)}”`);
+}
+function setState(sid, st, quiet){
+  const s = S.sessions[sid]; const t = s.term && S.terms[s.term]; s.state = st; s.updated = 'now';
+  if(!t) return;
+  if(st === 'attn'){ s.ask = pick(ASKS(t)); push(t,'warn', `⏺ Permission needed: ${esc(s.ask)}`); if(!quiet) toast(s, 'attn', 'Needs your approval', s.ask); }
+  if(st === 'done'){ s.ask = null; push(t,'ok', `⏺ ${pick(SUMMARIES)}`); if(!quiet) toast(s, 'done', 'Completed', s.title); }
+  if(st === 'run'){ s.ask = null; t.steps = 0; }
+}
+
+/* ---------- seed (example data) ---------- */
+(function seed(){
+  const p1 = addProfile('Personal'), p2 = addProfile('Veritrust');
+  const cp = addProject(p1, HOME+'/projects/portfolios/collage-photos', 'feat/masonry-grid');
+  const hr = addProject(p1, HOME+'/projects/portfolios/hoops-and-racket', 'main');
+  const ja = addProject(p1, HOME+'/projects/portfolios/jasper', 'main');
+  const pu = addProject(p1, HOME+'/projects/portfolios/pugong', 'dev');
+  const ve = addProject(p2, HOME+'/projects/veritrust/veritrust-einvoice', 'feat/bir-eis-submit');
+  const pg = addProject(p2, HOME+'/projects/veritrust/pg-puremart', 'main');
+  addSession(cp,'Initial Next.js scaffold','3d'); const cpL = addSession(cp,'Lighthouse pass on gallery page','40m');
+  const cpE = addSession(cp,'Fix EXIF orientation on upload','6m'); const cpM = addSession(cp,'Masonry grid with drag-to-reorder','now');
+  addSession(hr,'Stripe webhook retries','1d'); const hrB = addSession(hr,'Court booking calendar','2m');
+  addSession(ja,'Portfolio case-study pages','5h'); addSession(pu,'Port sketches to canvas','2d');
+  const veT = addSession(ve,'Validate TIN format on invoices','3m'); const veE = addSession(ve,'EIS submission retry queue','now');
+  addSession(pg,'POS receipt template','1w'); const pgI = addSession(pg,'Inventory sync cron','25m');
+
+  const live = (prof, pid, sid, st, n) => { const t = S.terms[makeTerm(prof, pid, sid)]; header(t); for(let i=0;i<n;i++) gen(t).forEach(l=>push(t,...l)); S.sessions[sid].state='run'; setState(sid, st, true); return t.id; };
+  const tM = live(p1, cp, cpM, 'run', 5), tE = live(p1, cp, cpE, 'attn', 4), tL = live(p1, cp, cpL, 'done', 6), tB = live(p1, hr, hrB, 'run', 3);
+  S.terms[tL].bg = true; S.terms[tB].bg = true;
+  const sh = S.terms[makeTerm(p1, cp, null)];
+  push(sh,'dim','Last login: Mon Nov  9 04:24:10 on ttys004');
+  push(sh,'cmd', `<span>~/projects/portfolios/collage-photos</span> ❯ git status -sb`);
+  push(sh,'dim','## feat/masonry-grid...origin/feat/masonry-grid [ahead 2]'); push(sh,'warn',' M src/lib/masonry.ts'); push(sh,'warn',' M src/components/Collage.tsx');
+  S.profiles[p1].tabs = [ {id:nid('tab'), name:'collage-photos', layout:{k:'split', id:nid('sp'), r:.55, dir:'row', a:{k:'pane',term:tM}, b:{k:'pane',term:tE}}}, {id:nid('tab'), name:'zsh', layout:{k:'pane', term:sh.id}} ];
+  S.profiles[p1].activeTab = S.profiles[p1].tabs[0].id; S.profiles[p1].activePane = tM;
+  const tVE = live(p2, ve, veE, 'run', 4), tVT = live(p2, ve, veT, 'attn', 3), tPG = live(p2, pg, pgI, 'done', 5);
+  S.terms[tVT].bg = true; S.terms[tPG].bg = true;
+  S.profiles[p2].tabs = [{id:nid('tab'), name:'veritrust-einvoice', layout:{k:'pane', term:tVE}}];
+  S.profiles[p2].activeTab = S.profiles[p2].tabs[0].id; S.profiles[p2].activePane = tVE;
+  S.profile = p1;
+})();
+
+/* ---------- artifacts & schedules (same sources as the Claude desktop app) ---------- */
+I.art = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2" width="12" height="12" rx="2"/><path d="M2 6h12M6 6v8"/></svg>';
+I.clock = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>';
+const ARTIFACTS = [
+  {title:'Agent Tiles', sub:'page · edited now'},
+  {title:'Masonry grid explainer', sub:'page · 2h ago'},
+  {title:'EIS rollout plan', sub:'doc · yesterday'},
+  {title:'Puremart sales dashboard', sub:'data · 3d ago'},
+];
+const SCHEDULES = [
+  {id:'sc1', name:'Morning PR triage', when:'Weekdays 08:00', next:'Tomorrow 08:00', last:'ok', project:'veritrust-einvoice'},
+  {id:'sc2', name:'Nightly dependency audit', when:'Daily 23:30', next:'Tonight 23:30', last:'failed', project:'collage-photos'},
+  {id:'sc3', name:'Weekly portfolio link check', when:'Mon 09:00', next:'Mon 16 Nov 09:00', last:'ok', project:'jasper'},
+];
+document.querySelectorAll('.acc-car').forEach(c => c.innerHTML = I.car);
+try { JSON.parse(localStorage.getItem('deck-closed') || '[]').forEach(id => { const s = document.getElementById('sec-'+id); if(s){ s.classList.add('closed'); s.querySelector('.acc').setAttribute('aria-expanded','false'); } }); } catch(_){}
+function toggleSec(id){
+  const s = document.getElementById('sec-'+id), closed = s.classList.toggle('closed');
+  s.querySelector('.acc').setAttribute('aria-expanded', String(!closed));
+  try { localStorage.setItem('deck-closed', JSON.stringify([...document.querySelectorAll('.side-sec.closed')].map(x => x.id.slice(4)))); } catch(_){}
+}
+function renderSide(){
+  $('#ct-artifacts').textContent = ARTIFACTS.length;
+  const failed = SCHEDULES.filter(s => s.last === 'failed').length;
+  $('#ct-schedules').innerHTML = failed ? `<span style="color:var(--err)">${failed} failed</span> · ${SCHEDULES.length}` : SCHEDULES.length;
+  $('#artifacts').innerHTML = ARTIFACTS.map((a,i) => `<div class="item" data-act="openArt" data-id="${i}" title="${esc(a.title)}"><span class="ico">${I.art}</span><div class="tx"><div class="t1">${esc(a.title)}</div><div class="t2">${esc(a.sub)}</div></div></div>`).join('');
+  $('#schedules').innerHTML = SCHEDULES.map(s => `<div class="item" title="${esc(s.name)} · ${esc(s.project)}"><span class="ico">${I.clock}</span><div class="tx"><div class="t1">${esc(s.name)}</div><div class="t2">${esc(s.when)} · ${s.last==='failed' ? '<span class="bad">last run failed</span>' : 'next ' + esc(s.next)}</div></div><span class="acts"><button class="btn" data-act="runSched" data-id="${s.id}">Run now</button></span></div>`).join('');
+}
+function note(head, body){
+  const el = document.createElement('div'); el.className = 'toast';
+  el.innerHTML = `<span class="dot shell"></span><div><b>${esc(head)}</b><span>${esc(body)}</span></div>`;
+  el.onclick = () => el.remove(); $('#toasts').appendChild(el); setTimeout(() => el.remove(), 4500);
+}
+function runSchedule(id){
+  const sc = SCHEDULES.find(s => s.id === id);
+  const pid = S.porder.find(p => S.projects[p].name === sc.project); if(!pid) return;
+  const p = S.projects[pid], sid = addSession(pid, sc.name, 'now');
+  const t = S.terms[makeTerm(p.profile, pid, sid)];
+  push(t,'cmd', `<span>${esc(tilde(p.path))}</span> ❯ claude -p "${esc(sc.name)}"  # scheduled task`);
+  push(t,'dim', `╰ Started from /schedules · ${esc(sc.when)}`);
+  t.bg = true; S.sessions[sid].state = 'run'; sc.last = 'ok';
+  note('Schedule started', `${sc.name} is running in the background in ${p.name}.`);
+  renderChrome(); renderSide();
+}
+
+/* ---------- layout helpers ---------- */
+const leaves = n => n.k === 'pane' ? [n.term] : [...leaves(n.a), ...leaves(n.b)];
+const findSplit = (n, id) => n.k === 'pane' ? null : n.id === id ? n : findSplit(n.a, id) || findSplit(n.b, id);
+const splitAt = (n, tid, dir, nt) => n.k === 'pane' ? (n.term === tid ? {k:'split', id:nid('sp'), r:.5, dir, a:n, b:{k:'pane', term:nt}} : n) : {...n, a:splitAt(n.a,tid,dir,nt), b:splitAt(n.b,tid,dir,nt)};
+const removeAt = (n, tid) => { if(n.k === 'pane') return n.term === tid ? null : n; const a = removeAt(n.a,tid), b = removeAt(n.b,tid); return !a ? b : !b ? a : {...n, a, b}; };
+function locate(tid){ for(const pid of S.order){ for(const tab of S.profiles[pid].tabs){ if(leaves(tab.layout).includes(tid)) return {pid, tab}; } } return null; }
+const P = () => S.profiles[S.profile];
+const curTab = () => P().tabs.find(t => t.id === P().activeTab);
+
+/* ---------- actions ---------- */
+function switchProfile(id){ S.profile = id; S.menuOpen = false; S.ctx = null; renderAll(); }
+S.windows = new Set();
+I.win = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="4.5" width="10" height="9" rx="1.5"/><path d="M4.5 4.5V3a1.5 1.5 0 011.5-1.5h7A1.5 1.5 0 0114.5 3v6a1.5 1.5 0 01-1.5 1.5h-1.5"/></svg>';
+I.winOn = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4.5 4.5V3a1.5 1.5 0 011.5-1.5h7A1.5 1.5 0 0114.5 3v6a1.5 1.5 0 01-1.5 1.5h-1.5"/><rect x="1.5" y="4.5" width="10" height="9" rx="1.5" fill="currentColor" fill-opacity=".35"/></svg>';
+function closeMenu(){ S.menuOpen = false; S.ctx = null; renderProfiles(); }
+function openWindowFor(id){
+  const q = S.profiles[id]; closeMenu();
+  if(S.windows.has(id)){ note('Showing ' + q.name + ' window', 'macOS brings that window forward and moves to its desktop if it is on another one.'); return; }
+  S.windows.add(id);
+  note(q.name + ' opened in a new window', 'In the app this is a second window you can drag to its own desktop. Its agents keep running either way.');
+}
+function pickProfile(id, alt){
+  if(id === S.profile){ closeMenu(); return; }
+  if(alt || S.windows.has(id)){ openWindowFor(id); return; }
+  switchProfile(id);
+}
+function focusTerm(tid){
+  const loc = locate(tid);
+  if(!loc){ attach(tid, 'tab'); return; }
+  if(loc.pid !== S.profile) S.profile = loc.pid;
+  P().activeTab = loc.tab.id; P().activePane = tid; renderAll(); focusInput(tid);
+}
+function place(tid, mode, name){
+  const pr = P(), tab = curTab();
+  S.terms[tid].bg = false;
+  if(mode !== 'tab' && tab && pr.activePane && leaves(tab.layout).includes(pr.activePane)){
+    tab.layout = splitAt(tab.layout, pr.activePane, mode === 'down' ? 'col' : 'row', tid);
+  } else { const t = {id:nid('tab'), name, layout:{k:'pane', term:tid}}; pr.tabs.push(t); pr.activeTab = t.id; }
+  pr.activePane = tid; renderAll(); focusInput(tid);
+}
+function attach(tid, mode){ const t = S.terms[tid]; if(t.profile !== S.profile) S.profile = t.profile; place(tid, mode, S.projects[t.project].name); }
+function openSession(sid, mode){
+  const s = S.sessions[sid], p = S.projects[s.project];
+  if(p.profile !== S.profile) S.profile = p.profile;
+  if(s.term){ const loc = locate(s.term); if(loc && mode === 'tab'){ focusTerm(s.term); return; } if(loc) detach(s.term, true); attach(s.term, mode); return; }
+  const t = S.terms[makeTerm(p.profile, p.id, sid)]; header(t); push(t,'dim','  Type a prompt to continue this session.');
+  s.state = 'idle'; s.updated = 'now'; place(t.id, mode, p.name);
+}
+function newShell(mode){
+  const tab = curTab(), act = P().activePane && S.terms[P().activePane];
+  const proj = act ? act.project : S.porder.find(id => S.projects[id].profile === S.profile);
+  if(!proj){ openModal('folder'); return; }
+  const t = S.terms[makeTerm(S.profile, proj, null)];
+  push(t,'dim','Last login: Mon Nov  9 ' + new Date().toTimeString().slice(0,8) + ' on ttys0' + rnd(10,40));
+  push(t,'dim','Tip: run `claude` here to start an agent session.');
+  place(t.id, mode, 'zsh');
+}
+function detach(tid, silent){
+  const loc = locate(tid); if(!loc) return; const pr = S.profiles[loc.pid];
+  loc.tab.layout = removeAt(loc.tab.layout, tid); S.terms[tid].bg = true;
+  if(!loc.tab.layout){ const i = pr.tabs.indexOf(loc.tab); pr.tabs.splice(i,1); if(pr.activeTab === loc.tab.id){ const nt = pr.tabs[Math.max(0,i-1)]; pr.activeTab = nt ? nt.id : null; pr.activePane = nt ? leaves(nt.layout)[0] : null; } }
+  else if(pr.activePane === tid) pr.activePane = leaves(loc.tab.layout)[0];
+  if(!silent) renderAll();
+}
+function closeTab(id){ const tab = P().tabs.find(t => t.id === id); leaves(tab.layout).forEach(tid => detach(tid, true)); renderAll(); }
+function kill(tid){
+  detach(tid, true); const t = S.terms[tid];
+  if(t.session){ const s = S.sessions[t.session]; s.term = null; s.state = 'idle'; s.ask = null; }
+  delete S.terms[tid]; renderAll();
+}
+function answer(sid, ok){
+  const s = S.sessions[sid], t = S.terms[s.term];
+  if(ok){ push(t,'ok', `  ⎿  Allowed ${esc(s.ask)}`); setState(sid,'run'); }
+  else { push(t,'err', `  ⎿  Denied. Tell Claude what to do instead.`); s.ask = null; s.state = 'idle'; }
+  updateTerm(t.id); renderChrome();
+}
+function runInput(tid, v){
+  const t = S.terms[tid]; v = v.trim();
+  if(t.session){
+    if(!v) return; const s = S.sessions[t.session];
+    if(s.state === 'attn'){ push(t,'dim','  Answer the permission prompt above first.'); updateTerm(tid); return; }
+    push(t,'user', '> ' + esc(v)); setState(t.session, 'run'); updateTerm(tid); renderChrome(); return;
+  }
+  const p = S.projects[t.project];
+  push(t,'cmd', `<span>${esc(tilde(p.path))}</span> ❯ ${esc(v)}`);
+  const m = v.match(/^claude(?:\s+["“]?(.+?)["”]?)?$/);
+  if(m){
+    const sid = addSession(p.id, m[1] || 'New session', 'now'); t.session = sid; S.sessions[sid].term = tid;
+    push(t,'dim', `╭ Claude Code · ${esc(tilde(p.path))} · ${esc(p.branch)}`);
+    push(t,'dim', `╰ Session ${S.sessions[sid].uuid} → ~/.claude/projects/${esc(encode(p.path))}/`);
+    if(m[1]){ push(t,'user','> ' + esc(m[1])); setState(sid,'run'); } else { S.sessions[sid].state = 'idle'; push(t,'dim','  Type a prompt to begin.'); }
+    const tab = locate(tid); if(tab && tab.tab.name === 'zsh') tab.tab.name = p.name;
+    renderAll(); focusInput(tid); return;
+  }
+  if(v === 'clear'){ t.lines = []; }
+  else if(v === 'pwd') push(t,'l', esc(p.path));
+  else if(v === 'ls') push(t,'l', 'README.md  package.json  pnpm-lock.yaml  src  tests  tsconfig.json');
+  else if(v.startsWith('git status')) push(t,'dim', `## ${esc(p.branch)}\nnothing to commit, working tree clean`);
+  else if(v) push(t,'dim', `(mockup) ran: ${esc(v)}`);
+  updateTerm(tid);
+}
+
+/* ---------- toasts ---------- */
+function toast(s, kind, head, body){
+  const el = document.createElement('div'); el.className = 'toast';
+  const prof = S.profiles[S.projects[s.project].profile];
+  el.innerHTML = `<span class="dot ${kind}"></span><div><b>${esc(head)}</b><span>${esc(s.title)} · ${esc(prof.name)}${kind==='attn' ? '<br>'+esc(body) : ''}</span></div>`;
+  el.onclick = () => { el.remove(); if(s.term) focusTerm(s.term); };
+  $('#toasts').appendChild(el); setTimeout(() => el.remove(), 6000);
+  while($('#toasts').children.length > 3) $('#toasts').firstChild.remove();
+}
+
+/* ---------- rendering ---------- */
+function liveSessions(scope){ return Object.values(S.sessions).filter(s => s.term && (scope === 'all' || S.projects[s.project].profile === S.profile)); }
+function renderProfiles(){
+  const attnIn = id => Object.values(S.sessions).filter(s => s.state === 'attn' && s.term && S.projects[s.project].profile === id).length;
+  const p = P(), here = attnIn(S.profile), nProj = S.porder.filter(id => S.projects[id].profile === S.profile).length;
+  const elsewhere = S.order.some(id => id !== S.profile && attnIn(id));
+  const chev = '<svg class="chev" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"/></svg>';
+  const ctx = S.ctx ? (() => { const q = S.profiles[S.ctx.id], cur = S.ctx.id === S.profile, open = S.windows.has(S.ctx.id);
+      return `<div class="ctx" style="top:${S.ctx.top}px" role="menu">
+        <button data-act="ctxSwitch" data-id="${S.ctx.id}" ${cur?'disabled':''}>${open ? 'Show Window' : 'Switch to ' + esc(q.name)}</button>
+        <button data-act="winOpen" data-id="${S.ctx.id}" ${cur||open?'disabled':''}>Open in New Window<kbd>⌥ click</kbd></button>
+        ${open ? `<button data-act="winClose" data-id="${S.ctx.id}">Close Its Window</button>` : ''}</div>`; })() : '';
+  const menu = S.menuOpen ? `<div class="pmenu" role="menu">${S.order.map((id,i) => { const q = S.profiles[id], n = attnIn(id), cur = id === S.profile, open = S.windows.has(id);
+      const win = cur ? '' : `<button class="win ${open?'open':''}" data-act="winOpen" data-id="${id}" title="${open?'Show its window':'Open in new window'}" aria-label="${open?'Show '+esc(q.name)+' window':'Open '+esc(q.name)+' in new window'}">${open?I.winOn:I.win}</button>`;
+      return `<div class="mi ${open?'isopen':''}" role="menuitem" tabindex="0" data-act="profile" data-id="${id}"><span class="ck">${cur?'✓':''}</span><span class="av">${esc(q.name[0].toUpperCase())}</span><span class="nm">${esc(q.name)}</span>${n?`<span class="bdg">${n}</span>`:''}<kbd>⌃${i+1}</kbd>${win}</div>`; }).join('')}
+      <hr><button class="mi sub" role="menuitem" data-act="addProfile"><span class="ck"></span>${I.plus}<span class="nm">New profile…</span></button>
+      <div class="hint">⌥-click or right-click a profile to open it in its own window</div>${ctx}</div>` : '';
+  $('#profiles').innerHTML = `<div class="psw ${S.menuOpen?'open':''}"><button class="psw-btn" data-act="profMenu" aria-haspopup="menu" aria-expanded="${!!S.menuOpen}">
+    <span class="av">${esc(p.name[0].toUpperCase())}${elsewhere?'<span class="other" title="Another profile needs you"></span>':''}</span>
+    <span class="nm"><div class="n1">${esc(p.name)}</div><div class="n2">${nProj} project${nProj===1?'':'s'}${here?` · <span class="w">${here} need${here===1?'s':''} you</span>`:''}</div></span>${chev}</button>${menu}</div>`;
+}
+function renderTree(){
+  const ids = S.porder.filter(id => S.projects[id].profile === S.profile);
+  const curSess = P().activePane && S.terms[P().activePane] ? S.terms[P().activePane].session : null;
+  $('#tree').innerHTML = ids.length ? ids.map(id => {
+    const p = S.projects[id];
+    return `<div class="proj ${p.open?'':'closed'}"><div class="proj-h" role="button" tabindex="0" aria-expanded="${p.open}" data-act="toggleProj" data-id="${id}">${I.car}<span class="nm">${esc(p.name)}</span><button class="ib nt" data-act="newIn" data-id="${id}" title="New terminal in ${esc(p.name)}" aria-label="New terminal in ${esc(p.name)}">${I.plus}</button><span class="ct">${p.sessions.length}</span></div>
+      <div class="proj-path" title="${esc(p.path)}">${esc(tilde(p.path))} · ${esc(p.branch)}</div>
+      <div class="sess-list">${p.sessions.map(sid => { const s = S.sessions[sid]; const live = !!s.term;
+        return `<div class="sess ${live?'live':''} ${sid===curSess?'cur':''}" data-act="openS" data-id="${sid}" title="${esc(s.title)}"><span class="dot ${live?s.state:''}"></span><span class="t">${esc(s.title)}</span><span class="tm">${esc(s.updated)}</span><span class="acts"><button class="ib" data-act="openSplit" data-id="${sid}" title="Open in split" aria-label="Open in split">${I.sR}</button><button class="ib" data-act="openTab" data-id="${sid}" title="Open in new tab" aria-label="Open in new tab">${I.tab}</button></span></div>`; }).join('')}
+      </div></div>`;
+  }).join('') : `<div class="none" style="padding:12px 8px">No folders in this profile yet. Add one to pull in its Claude sessions.</div>`;
+}
+function renderTabs(){
+  const pr = P();
+  $('#tabs').innerHTML = pr.tabs.map(tab => {
+    const st = leaves(tab.layout).map(tid => termState(S.terms[tid]));
+    return `<div class="tab ${tab.id===pr.activeTab?'on':''}" data-act="tab" data-id="${tab.id}" role="button" tabindex="0"><span class="dots">${st.map(s=>`<span class="dot ${s}"></span>`).join('')}</span><span class="tn">${esc(tab.name)}</span><button class="x" data-act="closeTab" data-id="${tab.id}" title="Close tab (terminals keep running in background)" aria-label="Close tab">${I.x}</button></div>`;
+  }).join('');
+}
+function paneHTML(tid){
+  const t = S.terms[tid], st = termState(t), p = S.projects[t.project], s = t.session && S.sessions[t.session];
+  return `<section class="pane ${tid===P().activePane?'act':''} ${st==='attn'?'attn':''}" data-pane="${tid}">
+    <div class="ph"><span class="dot ${st}"></span><span class="pt">${esc(s ? s.title : 'zsh')}</span><span class="pm">${esc(p.name)} · ${esc(p.branch)}</span><span class="st ${st}">${STATE_LABEL[st]}</span><span class="sp"></span>
+      <button class="ib" data-act="paneSplit" data-dir="right" data-id="${tid}" title="Split right" aria-label="Split right">${I.sR}</button>
+      <button class="ib" data-act="paneSplit" data-dir="down" data-id="${tid}" title="Split down" aria-label="Split down">${I.sD}</button>
+      <button class="ib" data-act="detach" data-id="${tid}" title="Send to background (keeps running)" aria-label="Send to background">${I.bg}</button>
+      <button class="ib" data-act="kill" data-id="${tid}" title="End terminal" aria-label="End terminal">${I.x}</button></div>
+    <div class="out" id="out-${tid}"></div><div id="ask-${tid}"></div>
+    <form class="in" data-form="${tid}"><span class="pr">${s ? '›' : '❯'}</span><input id="in-${tid}" autocomplete="off" spellcheck="false" placeholder="${s ? 'Message Claude…' : 'Type a command, or claude to start a session'}"></form></section>`;
+}
+function layoutHTML(n){
+  if(n.k === 'pane') return paneHTML(n.term);
+  const r = n.r ?? .5;
+  return `<div class="split ${n.dir}" data-sp="${n.id}"><div class="cell" style="flex:${r} 1 0">${layoutHTML(n.a)}</div><div class="gut" data-gut="${n.id}" role="separator" aria-orientation="${n.dir==='row'?'vertical':'horizontal'}" title="Drag to resize · double-click to reset"></div><div class="cell" style="flex:${1-r} 1 0">${layoutHTML(n.b)}</div></div>`;
+}
+function renderPanes(){
+  const tab = curTab();
+  if(!tab){ $('#panes').innerHTML = `<div class="empty"><div><h3>No terminals open in ${esc(P().name)}</h3><p>Open a session from the left, or start a shell. Closed tabs keep their terminals running in the background.</p><button class="btn pri" data-act="newTab">New terminal</button></div></div>`; return; }
+  $('#panes').innerHTML = layoutHTML(tab.layout);
+  leaves(tab.layout).forEach(tid => updateTerm(tid, true));
+}
+function updateTerm(tid, force){
+  const t = S.terms[tid]; const out = document.getElementById('out-'+tid); if(!t || !out) return;
+  const near = force || out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+  out.innerHTML = t.lines.map(([c,x]) => `<div class="l-${c}">${x}</div>`).join('');
+  if(near) out.scrollTop = out.scrollHeight;
+  const st = termState(t), pane = out.closest('.pane'), s = t.session && S.sessions[t.session];
+  pane.classList.toggle('attn', st === 'attn');
+  pane.querySelector('.ph .dot').className = 'dot ' + st;
+  const lab = pane.querySelector('.ph .st'); lab.className = 'st ' + st; lab.textContent = STATE_LABEL[st];
+  pane.querySelector('.ph .pt').textContent = s ? s.title : 'zsh';
+  document.getElementById('ask-'+tid).innerHTML = st === 'attn' ? `<div class="ask"><div class="q">Claude wants to run</div><code>${esc(s.ask)}</code><div class="row"><button class="btn pri" data-act="allow" data-id="${s.id}"><kbd>1</kbd>Yes</button><button class="btn" data-act="allow" data-id="${s.id}"><kbd>2</kbd>Yes, don't ask again</button><button class="btn" data-act="deny" data-id="${s.id}"><kbd>3</kbd>No, tell Claude</button></div></div>` : '';
+}
+function renderStatus(){
+  document.querySelectorAll('#scope button').forEach(b => b.classList.toggle('on', b.dataset.v === S.scope));
+  const list = liveSessions(S.scope), by = k => list.filter(s => s.state === k);
+  $('#tally').innerHTML = [['a','attn','Needs you'],['r','run','Working'],['d','done','Done'],['i','idle','Waiting']].map(([c,k,l]) => `<div class="${c}"><b>${by(k).length}</b><span>${l}</span></div>`).join('');
+  const groups = [['attn','Needs you'],['run','Working'],['idle','Waiting for prompt'],['done','Completed']];
+  $('#feed').innerHTML = groups.map(([k,l]) => {
+    const g = by(k); if(!g.length && k !== 'attn') return '';
+    return `<div class="grp"><span>${l}</span><span>${g.length}</span></div>` + (g.length ? g.map(s => {
+      const t = S.terms[s.term], p = S.projects[s.project], prof = S.profiles[p.profile];
+      const where = S.scope === 'all' ? ` · ${esc(prof.name)}` : '';
+      const bgc = t.bg ? `<span class="chip bg">background</span>` : '';
+      const last = k === 'attn' ? `<div class="last w">${esc(s.ask)}</div>` : `<div class="last">${esc(s.last || '—')}</div>`;
+      const btns = k === 'attn' ? `<div class="row"><button class="btn pri" data-act="allow" data-id="${s.id}">Allow</button><button class="btn" data-act="deny" data-id="${s.id}">Deny</button><button class="btn" data-act="focus" data-id="${t.id}">${t.bg?'Attach':'Jump to'}</button></div>`
+        : (t.bg ? `<div class="row"><button class="btn" data-act="attachTab" data-id="${t.id}">Attach in tab</button><button class="btn" data-act="attachSplit" data-id="${t.id}">In split</button><button class="btn" data-act="kill" data-id="${t.id}">End</button></div>` : '');
+      return `<div class="card ${k==='attn'?'attn':''}" data-act="focus" data-id="${t.id}"><div class="top"><span class="dot ${k}"></span><span class="ti">${esc(s.title)}</span>${bgc}</div><div class="meta">${esc(p.name)}${where} · ${esc(s.updated)}</div>${last}${btns}</div>`;
+    }).join('') : `<div class="none">Nothing waiting on you.</div>`);
+  }).join('');
+}
+function renderBar(){
+  const pr = P(), tab = curTab();
+  $('#crumb').innerHTML = `<b>${esc(pr.name)}</b>${tab ? ' / ' + esc(tab.name) : ''}`;
+  const all = Object.values(S.sessions).filter(s => s.term && s.state === 'attn');
+  const pill = $('#attnPill'); pill.hidden = !all.length; pill.innerHTML = `${I.bell}${all.length} need${all.length===1?'s':''} you`;
+  const terms = Object.values(S.terms), bg = terms.filter(t => t.bg).length, run = terms.filter(t => termState(t) === 'run').length;
+  $('#foot').innerHTML = `<span>${terms.length} terminals</span><span>${run} agents working</span><span>${bg} in background</span>${all.length?`<span class="w">● ${all.length} awaiting approval</span>`:''}<span class="sp"></span>${meter('5-hour', USAGE.session, USAGE.sessionReset)}${meter('Weekly', USAGE.week, USAGE.weekReset)}`;
+}
+const USAGE = {session:38, sessionReset:'resets in 2h 14m', week:61, weekReset:'resets Thu 09:00'};
+function meter(label, pct, reset){
+  const v = Math.min(100, Math.round(pct)), cls = v >= 90 ? 'hi' : v >= 75 ? 'mid' : '';
+  return `<span class="use ${cls}" title="${label} usage: ${v}% used, ${reset}">${label}<span class="mtr"><i style="width:${v}%"></i></span><b>${v}%</b></span>`;
+}
+function renderChrome(){ renderProfiles(); renderTree(); renderTabs(); renderStatus(); renderBar(); }
+function renderAll(){ renderChrome(); renderPanes(); }
+function focusInput(tid){ requestAnimationFrame(() => { const el = document.getElementById('in-'+tid); if(el && window.innerWidth > 900) el.focus({preventScroll:true}); }); }
+
+/* ---------- modal ---------- */
+let scan = null;
+function openModal(kind){
+  const root = $('#modalRoot');
+  if(kind === 'profile'){
+    root.innerHTML = `<div class="scrim" data-act="closeModal"><form class="modal" id="mform" data-kind="profile"><h2>New profile</h2><p class="sub">A profile groups its own folders, tabs and agents. Terminals in other profiles keep running.</p>
+      <div class="fld"><label for="f-name">Profile name</label><input id="f-name" placeholder="Client work" required></div>
+      <div class="mfoot"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn pri">Create profile</button></div></form></div>`;
+    setTimeout(() => $('#f-name').focus(), 0); return;
+  }
+  scan = null;
+  root.innerHTML = `<div class="scrim" data-act="closeModal"><form class="modal" id="mform" data-kind="folder"><h2>Add folder</h2><p class="sub">Agent Tiles looks for Claude Code transcripts for this folder and lists them as sessions you can resume.</p>
+    <div class="fld"><label for="f-path">Folder path</label><input id="f-path" value="${HOME}/projects/portfolios/" spellcheck="false" required></div>
+    <div class="fld"><label for="f-prof">Profile</label><select id="f-prof">${S.order.map(id => `<option value="${id}" ${id===S.profile?'selected':''}>${esc(S.profiles[id].name)}</option>`).join('')}</select></div>
+    <div class="fld"><label>Session source</label><div class="enc" id="f-enc"></div></div>
+    <div class="found" id="f-found"></div>
+    <div class="mfoot"><button type="button" class="btn" data-act="closeModal">Cancel</button><button type="button" class="btn" data-act="scan">Scan for sessions</button><button class="btn pri" id="f-add" disabled>Add project</button></div></form></div>`;
+  const inp = $('#f-path'); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); updEnc();
+  inp.addEventListener('input', () => { scan = null; $('#f-found').innerHTML = ''; $('#f-add').disabled = true; updEnc(); });
+}
+function updEnc(){ const p = $('#f-path').value.trim().replace(/\/+$/,''); $('#f-enc').innerHTML = `~/.claude/projects/<em>${esc(encode(p) || '…')}</em>/`; }
+function doScan(){
+  const path = $('#f-path').value.trim().replace(/\/+$/,''); const f = $('#f-found');
+  if(!path.startsWith('/')){ f.innerHTML = `<p>Enter an absolute path, for example ${HOME}/projects/my-app.</p>`; return; }
+  if(S.porder.some(id => S.projects[id].path === path)){ f.innerHTML = `<p>This folder is already in a profile. Pick a different folder.</p>`; return; }
+  f.innerHTML = `<p>Scanning ${esc(tilde(path))}…</p>`;
+  setTimeout(() => {
+    const h = [...path].reduce((a,c) => a + c.charCodeAt(0), 0), n = h % 4;
+    const pool = ['Set up project structure','Fix type errors after upgrade','Add dark mode toggle','Write README and deploy notes','Refactor API client'];
+    scan = {path, found: Array.from({length:n}, (_,i) => [pool[(h+i) % pool.length], ['12m','3h','1d','4d'][i]])};
+    f.innerHTML = n ? scan.found.map(([t,tm]) => `<div><span class="dot idle"></span>${esc(t)}<span class="tm">${tm}</span></div>`).join('') + `<p style="margin-top:4px">${n} session${n>1?'s':''} found (simulated in this mockup).</p>`
+      : `<p>No Claude sessions here yet. The folder is still added so you can open terminals in it; sessions appear once you run <span class="mono">claude</span> there.</p>`;
+    $('#f-add').disabled = false;
+  }, 550);
+}
+function submitModal(form){
+  if(form.dataset.kind === 'profile'){ const id = addProfile($('#f-name').value.trim() || 'Profile'); $('#modalRoot').innerHTML = ''; switchProfile(id); return; }
+  if(!scan){ doScan(); return; }
+  const prof = $('#f-prof').value, pid = addProject(prof, scan.path, 'main');
+  scan.found.slice().reverse().forEach(([t,tm]) => addSession(pid, t, tm));
+  $('#modalRoot').innerHTML = ''; S.profile = prof; renderAll();
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click', e => {
+  if(S.menuOpen && !e.target.closest('.psw')){ closeMenu(); }
+  else if(S.ctx && !e.target.closest('.ctx')){ S.ctx = null; renderProfiles(); if(!e.target.closest('[data-act]')) return; }
+  const el = e.target.closest('[data-act]'); if(!el) return;
+  const a = el.dataset.act, id = el.dataset.id;
+  if(a === 'closeModal' && e.target !== el) return;
+  e.stopPropagation();
+  ({
+    toggleL(){ const on = !$('#app').classList.toggle('noL'); $('#tgL').classList.toggle('on', on); },
+    toggleR(){ const on = !$('#app').classList.toggle('noR'); $('#tgR').classList.toggle('on', on); },
+    profile(){ el.classList.contains('mi') ? pickProfile(id, e.altKey) : switchProfile(id); },
+    winOpen(){ openWindowFor(id); },
+    winClose(){ S.windows.delete(id); closeMenu(); note(S.profiles[id].name + ' window closed', 'Its terminals keep running in the background.'); },
+    ctxSwitch(){ pickProfile(id, false); },
+    addProfile(){ S.menuOpen = false; renderProfiles(); openModal('profile'); },
+    profMenu(){ S.menuOpen = !S.menuOpen; renderProfiles(); },
+    addFolder(){ openModal('folder'); },
+    closeModal(){ $('#modalRoot').innerHTML = ''; },
+    scan(){ doScan(); },
+    toggleProj(){ S.projects[id].open = !S.projects[id].open; renderTree(); },
+    openS(){ openSession(id, 'tab'); },
+    openTab(){ openSession(id, 'tab'); },
+    openSplit(){ openSession(id, 'right'); },
+    newIn(){ P().activePane = null; const t = S.terms[makeTerm(S.profile, id, null)]; push(t,'dim','Tip: run `claude` here to start an agent session.'); place(t.id, 'tab', 'zsh'); },
+    tab(){ P().activeTab = id; const tab = curTab(); P().activePane = leaves(tab.layout)[0]; renderAll(); },
+    closeTab(){ closeTab(id); },
+    newTab(){ newShell('tab'); },
+    splitR(){ newShell('right'); },
+    splitD(){ newShell('down'); },
+    paneSplit(){ P().activePane = id; newShell(el.dataset.dir); },
+    detach(){ detach(id); },
+    kill(){ kill(id); },
+    allow(){ answer(id, true); },
+    deny(){ answer(id, false); },
+    focus(){ focusTerm(id); },
+    attachTab(){ attach(id, 'tab'); },
+    attachSplit(){ attach(id, 'right'); },
+    scope(){ S.scope = el.dataset.v; renderStatus(); },
+    openArt(){ note('Opens in artifact viewer', ARTIFACTS[id].title + ' would open in a viewer tab beside your terminals.'); },
+    runSched(){ runSchedule(id); },
+    toggleSec(){ toggleSec(id); },
+    nextAttn(){ const s = Object.values(S.sessions).find(s => s.term && s.state === 'attn'); if(s) focusTerm(s.term); },
+  })[a]?.();
+});
+document.addEventListener('keydown', e => {
+  if(e.key === 'Escape' && S.ctx){ S.ctx = null; renderProfiles(); return; }
+  if(e.key === 'Escape' && S.menuOpen){ closeMenu(); }
+  if(e.key === 'Enter' && e.target.classList?.contains('mi') && e.target.dataset.id){ pickProfile(e.target.dataset.id, e.altKey); return; }
+  if(e.ctrlKey && /^[1-9]$/.test(e.key) && S.order[+e.key-1]){ e.preventDefault(); switchProfile(S.order[+e.key-1]); }
+  if(e.key === 'Escape' && $('#modalRoot').innerHTML) $('#modalRoot').innerHTML = ''; if(e.key === 'Enter' && (e.target.classList?.contains('tab') || e.target.classList?.contains('proj-h'))) e.target.click(); });
+document.addEventListener('contextmenu', e => {
+  const row = e.target.closest('.pmenu .mi[data-id]'); if(!row) return;
+  e.preventDefault(); S.ctx = {id: row.dataset.id, top: row.offsetTop + row.offsetHeight - 4}; renderProfiles();
+});
+/* resizable split gutters */
+document.addEventListener('pointerdown', e => {
+  const gut = e.target.closest('.gut'); if(!gut) return;
+  const tab = curTab(), node = tab && findSplit(tab.layout, gut.dataset.gut); if(!node) return;
+  e.preventDefault();
+  const box = gut.parentElement, [ca, cb] = [gut.previousElementSibling, gut.nextElementSibling];
+  const horiz = getComputedStyle(box).flexDirection === 'row';
+  gut.setPointerCapture(e.pointerId); gut.classList.add('drag');
+  document.body.classList.add('resizing', horiz ? 'row-r' : 'col-r');
+  const move = ev => {
+    const rc = box.getBoundingClientRect(), size = horiz ? rc.width : rc.height;
+    const min = Math.min(.45, 160 / size);
+    const r = Math.max(min, Math.min(1 - min, ((horiz ? ev.clientX - rc.left : ev.clientY - rc.top) - 3.5) / (size - 7)));
+    node.r = r; ca.style.flex = `${r} 1 0`; cb.style.flex = `${1 - r} 1 0`;
+  };
+  const up = () => { gut.classList.remove('drag'); document.body.classList.remove('resizing','row-r','col-r'); gut.removeEventListener('pointermove', move); gut.removeEventListener('pointerup', up); gut.removeEventListener('pointercancel', up); };
+  gut.addEventListener('pointermove', move); gut.addEventListener('pointerup', up); gut.addEventListener('pointercancel', up);
+});
+document.addEventListener('dblclick', e => {
+  const gut = e.target.closest('.gut'); if(!gut) return;
+  const node = findSplit(curTab().layout, gut.dataset.gut); node.r = .5;
+  gut.previousElementSibling.style.flex = '.5 1 0'; gut.nextElementSibling.style.flex = '.5 1 0';
+});
+document.addEventListener('pointerdown', e => {
+  const pane = e.target.closest('.pane'); if(!pane) return; const tid = pane.dataset.pane;
+  if(P().activePane !== tid){ P().activePane = tid; document.querySelectorAll('.pane').forEach(p => p.classList.toggle('act', p === pane)); renderTree(); }
+});
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  if(e.target.id === 'mform'){ submitModal(e.target); return; }
+  const tid = e.target.dataset.form; if(!tid) return; const inp = document.getElementById('in-'+tid);
+  runInput(tid, inp.value); inp.value = '';
+});
+
+/* ---------- simulation: agents keep working in background ---------- */
+setInterval(() => {
+  let changed = false;
+  for(const t of Object.values(S.terms)){
+    const s = t.session && S.sessions[t.session]; if(!s || s.state !== 'run') continue;
+    t.steps++; gen(t).forEach(l => push(t, ...l)); changed = true;
+    USAGE.session = Math.min(100, USAGE.session + .06); USAGE.week = Math.min(100, USAGE.week + .01);
+    const r = Math.random();
+    if(t.steps > 4 && r < .09) setState(s.id, 'attn');
+    else if(t.steps > 6 && r < .17) setState(s.id, 'done');
+    updateTerm(t.id);
+  }
+  if(changed){ renderTabs(); renderStatus(); renderBar(); if(!S.menuOpen) renderProfiles(); }
+}, 1800);
+
+renderSide();
+renderAll();
+})();
+</script>

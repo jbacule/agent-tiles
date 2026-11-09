@@ -1,0 +1,84 @@
+import Foundation
+
+enum SplitAxis: String, Codable, Hashable {
+    /// Side by side (split right).
+    case horizontal
+    /// Stacked (split down).
+    case vertical
+}
+
+enum OpenMode: Hashable {
+    case newTab
+    case splitRight
+    case splitDown
+}
+
+/// A tab's pane tree. Leaves are terminals; splits hold a resizable ratio.
+indirect enum PaneNode: Hashable {
+    case pane(terminalID: UUID)
+    case split(id: UUID, axis: SplitAxis, ratio: Double, first: PaneNode, second: PaneNode)
+
+    var terminalIDs: [UUID] {
+        switch self {
+        case .pane(let id): [id]
+        case .split(_, _, _, let a, let b): a.terminalIDs + b.terminalIDs
+        }
+    }
+
+    func contains(_ terminalID: UUID) -> Bool { terminalIDs.contains(terminalID) }
+
+    /// Replace the pane holding `target` with a split of it and `newTerminal`.
+    func splitting(_ target: UUID, with newTerminal: UUID, axis: SplitAxis) -> PaneNode {
+        switch self {
+        case .pane(let id):
+            guard id == target else { return self }
+            return .split(id: UUID(), axis: axis, ratio: 0.5, first: self, second: .pane(terminalID: newTerminal))
+        case .split(let sid, let ax, let r, let a, let b):
+            return .split(id: sid, axis: ax, ratio: r,
+                          first: a.splitting(target, with: newTerminal, axis: axis),
+                          second: b.splitting(target, with: newTerminal, axis: axis))
+        }
+    }
+
+    /// Remove a terminal; a split with one remaining child collapses into that child. Returns nil if empty.
+    func removing(_ terminalID: UUID) -> PaneNode? {
+        switch self {
+        case .pane(let id):
+            return id == terminalID ? nil : self
+        case .split(let sid, let ax, let r, let a, let b):
+            let na = a.removing(terminalID), nb = b.removing(terminalID)
+            switch (na, nb) {
+            case (nil, nil): return nil
+            case (let x?, nil): return x
+            case (nil, let y?): return y
+            case (let x?, let y?): return .split(id: sid, axis: ax, ratio: r, first: x, second: y)
+            }
+        }
+    }
+
+    func settingRatio(_ ratio: Double, forSplit splitID: UUID) -> PaneNode {
+        switch self {
+        case .pane: return self
+        case .split(let sid, let ax, let r, let a, let b):
+            if sid == splitID { return .split(id: sid, axis: ax, ratio: min(max(ratio, 0.1), 0.9), first: a, second: b) }
+            return .split(id: sid, axis: ax, ratio: r,
+                          first: a.settingRatio(ratio, forSplit: splitID),
+                          second: b.settingRatio(ratio, forSplit: splitID))
+        }
+    }
+}
+
+struct WorkspaceTab: Identifiable, Hashable {
+    var id: UUID = UUID()
+    var title: String
+    var layout: PaneNode
+}
+
+/// Per-profile tabs and focus.
+struct Workspace: Hashable {
+    var tabs: [WorkspaceTab] = []
+    var activeTabID: UUID?
+    var activeTerminalID: UUID?
+
+    var activeTab: WorkspaceTab? { tabs.first { $0.id == activeTabID } }
+}

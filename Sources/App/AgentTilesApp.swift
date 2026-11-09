@@ -1,0 +1,44 @@
+import SwiftUI
+
+@main
+struct AgentTilesApp: App {
+    @State private var store: AppStore
+
+    init() {
+        let store = AppStore()
+        // Each layer wires itself to the store. See the files these live in.
+        TerminalLayer.install(on: store)        // Sources/Terminal
+        SessionDiscovery.install(on: store)     // Sources/Services (projects, sessions, folder watching)
+        AgentMonitoring.install(on: store)      // Sources/Services (agent state, notifications, usage, artifacts, schedules)
+        _store = State(initialValue: store)
+    }
+
+    var body: some Scene {
+        // One window per profile. `openWindow(value: profileID)` brings an existing window forward.
+        WindowGroup("Agent Tiles", for: UUID.self) { $profileID in
+            WindowRoot(profileID: $profileID)
+                .environment(store)
+                .frame(minWidth: 900, minHeight: 560)
+        } defaultValue: {
+            store.profiles.first?.id ?? UUID()
+        }
+        .windowToolbarStyle(.unifiedCompact)
+        .commands { AppCommands(store: store) }
+    }
+}
+
+/// Per-window state: which profile this window shows, and inspector visibility.
+@MainActor
+@Observable
+final class WindowContext {
+    var profileID: UUID
+    var showInspector = true
+    /// Inspector shows agents for this profile only, or all profiles.
+    var inspectorShowsAllProfiles = false
+
+    init(profileID: UUID) { self.profileID = profileID }
+}
+
+extension FocusedValues {
+    @Entry var windowContext: WindowContext?
+}

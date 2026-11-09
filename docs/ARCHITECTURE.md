@@ -1,0 +1,26 @@
+# Architecture
+
+## Shared state
+`AppStore` (`Sources/Store/AppStore.swift`) is one `@Observable @MainActor` object shared by every window.
+
+- `profiles`, `projects` are persisted to `~/Library/Application Support/AgentTiles/state.json`.
+- `sessions` are Claude sessions discovered from `~/.claude/projects/<encoded path>/*.jsonl`. The encoded path replaces every non-alphanumeric character with `-` (`Project.encodedClaudePath`).
+- `terminals` are live PTYs (`TerminalSession`). A terminal belongs to a profile and project and keeps running when no pane shows it ("background").
+- `workspaces[profileID]` holds that profile's tabs. Each tab has a `PaneNode` tree with resizable split ratios.
+
+## Windows
+`WindowGroup(for: UUID.self)`: one window per profile. `WindowContext` (environment) holds the window's current profile. Switching profile changes `context.profileID`; opening a profile in a new window uses `openWindow(value:)`, which brings an existing window for that profile forward. `store.profilesWithOpenWindow` tracks which profiles have windows.
+
+## Layers and how they plug in
+`AgentTilesApp.init` calls three install hooks:
+
+- `TerminalLayer.install(on:)` creates a `TerminalBackend` (SwiftTerm `LocalProcess`) and sets `store.backend`. It forwards PTY output to `store.terminalDidOutput` and exit to `store.terminalDidExit`.
+- `SessionDiscovery.install(on:)` scans each project's Claude folder, fills `store.sessions`, reads the git branch, and watches for changes.
+- `AgentMonitoring.install(on:)` decides each terminal's `AgentState` (idle / working / needsYou / done) from Claude Code hook events and terminal output, calls `store.update(_:state:permission:)`, posts notifications, and loads usage, artifacts and schedules.
+
+## Transcript format (observed)
+Each line of a session `.jsonl` is a JSON object with `type`. Useful types: `custom-title` (`customTitle`), `summary` (`summary`), `last-prompt` (`lastPrompt`), `user` (`message.content`, `cwd`, `gitBranch`, `timestamp`).
+
+## Build notes
+- SwiftTerm is pinned to 1.11.2. Newer versions add a package build plugin (needs Xcode trust) and Metal shaders (needs the Metal toolchain).
+- App Sandbox is off: the app spawns shells and reads `~/.claude`.
