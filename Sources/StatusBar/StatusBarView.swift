@@ -6,10 +6,11 @@ struct StatusBarView: View {
     @Environment(WindowContext.self) private var context
 
     var body: some View {
-        let terminals = Array(store.terminals.values)
+        // Only this window's profile; other profiles' terminals belong to their own windows.
+        let terminals = store.terminals.values.filter { $0.profileID == context.profileID }
         let working = terminals.filter { $0.state == .working }.count
         let background = terminals.filter { store.isBackground($0.id) }.count
-        let waiting = store.attentionCount(in: nil)
+        let waiting = store.attentionCount(in: context.profileID)
 
         HStack(spacing: 14) {
             Text("\(terminals.count) terminal\(terminals.count == 1 ? "" : "s")")

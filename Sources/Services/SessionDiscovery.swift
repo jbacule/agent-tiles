@@ -107,7 +107,7 @@ final class SessionDiscoveryController {
 
         let fresh = scanned.map {
             ClaudeSession(id: $0.id, projectID: projectID, title: $0.title,
-                          lastActivity: $0.lastActivity, gitBranch: $0.gitBranch)
+                          lastActivity: $0.lastActivity, gitBranch: $0.gitBranch, isAutomated: $0.isAutomated)
         }
         let existing = store.sessions.filter { $0.projectID == projectID }
         if Set(existing) != Set(fresh) {

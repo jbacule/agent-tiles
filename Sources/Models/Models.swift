@@ -50,6 +50,8 @@ struct ClaudeSession: Identifiable, Hashable {
     var title: String
     var lastActivity: Date
     var gitBranch: String?
+    /// A headless run (scheduled task, `claude -p`, SDK) — grouped separately in the sidebar.
+    var isAutomated = false
 }
 
 // MARK: - Agent state

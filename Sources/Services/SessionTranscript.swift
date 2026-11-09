@@ -8,6 +8,8 @@ struct TranscriptAccumulator: Sendable {
     var aiTitle: String?
     var firstPrompt: String?
     var gitBranch: String?
+    /// How the session was started: `cli`, `claude-desktop`, or `sdk-cli` / `sdk-py` for headless runs.
+    var entrypoint: String?
     var sawUser = false
     /// How many `user` lines were decoded looking for a first prompt (capped to keep big files cheap).
     var userLinesDecoded = 0
@@ -20,6 +22,9 @@ struct TranscriptAccumulator: Sendable {
         return "Untitled session"
     }
 
+    /// Headless runs (`claude -p`, scheduled tasks, SDK scripts) rather than a session someone typed into.
+    var isAutomated: Bool { entrypoint?.hasPrefix("sdk-") == true }
+
     /// A transcript worth listing: it has a prompt or a title the user set.
     var hasContent: Bool { sawUser || customTitle != nil }
 
@@ -27,6 +32,7 @@ struct TranscriptAccumulator: Sendable {
     private static let titleLength = 60
 
     private static let gitBranchNeedle = Data(#""gitBranch":""#.utf8)
+    private static let entrypointNeedle = Data(#""entrypoint":""#.utf8)
     private static let customTitleNeedle = Data(#""type":"custom-title""#.utf8)
     private static let summaryNeedle = Data(#""type":"summary""#.utf8)
     private static let aiTitleNeedle = Data(#""type":"ai-title""#.utf8)
@@ -38,6 +44,10 @@ struct TranscriptAccumulator: Sendable {
            let end = line[r.upperBound...].firstIndex(of: Self.quote), end > r.upperBound,
            let branch = String(data: line[r.upperBound..<end], encoding: .utf8) {
             gitBranch = branch
+        }
+        if entrypoint == nil, let r = line.range(of: Self.entrypointNeedle),
+           let end = line[r.upperBound...].firstIndex(of: Self.quote), end > r.upperBound {
+            entrypoint = String(data: line[r.upperBound..<end], encoding: .utf8)
         }
 
         let isUser = line.range(of: Self.userNeedle) != nil
@@ -127,6 +137,7 @@ struct ScannedSession: Sendable, Hashable {
     var title: String
     var lastActivity: Date
     var gitBranch: String?
+    var isAutomated: Bool
 }
 
 /// Scans transcript folders off the main actor. Caches per file and continues growing files from their
@@ -173,7 +184,8 @@ actor SessionScanner {
             results.append(ScannedSession(id: file.deletingPathExtension().lastPathComponent,
                                           title: entry.acc.title,
                                           lastActivity: modified,
-                                          gitBranch: entry.acc.gitBranch))
+                                          gitBranch: entry.acc.gitBranch,
+                                          isAutomated: entry.acc.isAutomated))
         }
         dropCache(under: directory, keeping: seen)
         return results.sorted { $0.lastActivity > $1.lastActivity }
