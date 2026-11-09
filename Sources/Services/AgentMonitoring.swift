@@ -122,6 +122,29 @@ enum AgentMonitoring {
         lastTool = lastTool.filter { store.terminals[$0.key] != nil }
         heuristics?.tick()
         notifier?.updateBadge()
+        syncTitles(store)
+    }
+
+    /// Agent terminals take their Claude session's title (written to the transcript after the first prompt,
+    /// and renamed later by Claude or the user). Tabs are named after their project; older saved tabs and
+    /// shells that started Claude may still say "zsh".
+    private static func syncTitles(_ store: AppStore) {
+        let live = store.terminals.values.filter { $0.claudeSessionID != nil }
+        if !live.isEmpty {
+            let titles = Dictionary(store.sessions.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+            for t in live {
+                guard let id = t.claudeSessionID, let title = titles[id], title != "Untitled session", t.title != title
+                else { continue }
+                t.title = title
+            }
+        }
+        for (profileID, ws) in store.workspaces {
+            for (i, tab) in ws.tabs.enumerated() where tab.title == "zsh" {
+                guard let first = tab.layout.terminalIDs.first, let terminal = store.terminals[first],
+                      let project = store.project(terminal.projectID) else { continue }
+                store.workspaces[profileID]?.tabs[i].title = project.name
+            }
+        }
     }
 
     // MARK: Hook events

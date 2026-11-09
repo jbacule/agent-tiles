@@ -127,7 +127,7 @@ final class AppStore {
         guard let project = project(projectID) else { return }
         let t = TerminalSession(profileID: project.profileID, projectID: projectID, title: "zsh", state: .shell,
                                 workingDirectory: project.path, launchCommand: nil)
-        launch(t, mode: mode, tabTitle: "zsh")
+        launch(t, mode: mode, tabTitle: project.name)
     }
 
     /// Start a fresh Claude session in a project (optionally with a prompt).
