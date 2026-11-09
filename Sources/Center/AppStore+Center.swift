@@ -1,0 +1,33 @@
+import Foundation
+
+extension AppStore {
+    /// Project for a new shell: the active terminal's project, else the profile's first project.
+    func defaultProjectID(for profileID: UUID) -> UUID? {
+        let ws = workspace(profileID)
+        if let active = ws.activeTerminalID, let t = terminals[active], project(t.projectID) != nil {
+            return t.projectID
+        }
+        return projects(in: profileID).first?.id
+    }
+
+    /// New shell as a tab or a split of the active pane.
+    func newShell(inProfile profileID: UUID, mode: OpenMode) {
+        guard let projectID = defaultProjectID(for: profileID) else { return }
+        newShell(in: projectID, mode: mode)
+    }
+
+    /// Split a specific pane with a new shell in that pane's project.
+    func split(_ terminalID: UUID, mode: OpenMode) {
+        guard let t = terminals[terminalID] else { return }
+        setActiveTerminal(terminalID)
+        let projectID = project(t.projectID) != nil ? t.projectID : projects(in: t.profileID).first?.id
+        if let projectID { newShell(in: projectID, mode: mode) }
+    }
+
+    /// Make a terminal the active one, without touching state when it already is.
+    func activateTerminalIfNeeded(_ terminalID: UUID) {
+        guard let t = terminals[terminalID], workspace(t.profileID).activeTerminalID != terminalID,
+              workspace(t.profileID).activeTab?.layout.contains(terminalID) == true else { return }
+        setActiveTerminal(terminalID)
+    }
+}
