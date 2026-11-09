@@ -10,7 +10,12 @@ enum TerminalLayer {
         let backend = PTYBackend(store: store)
         Self.backend = backend
         store.backend = backend
+        let scroll = TerminalScrollMonitor()
+        scroll.start()
+        Self.scrollMonitor = scroll
     }
+
+    @MainActor private static var scrollMonitor: TerminalScrollMonitor?
 }
 
 /// Runs one SwiftTerm `LocalProcessTerminalView` per terminal. Views stay in the registry (and keep their
