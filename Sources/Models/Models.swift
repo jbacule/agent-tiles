@@ -9,6 +9,8 @@ struct Profile: Identifiable, Codable, Hashable {
     /// Claude Code account folder (`CLAUDE_CONFIG_DIR`) for this profile, e.g. `~/.claude-personal`.
     /// nil follows the user's `claude` command. See `ClaudeAccounts`.
     var claudeConfigDir: String?
+    /// Claude session IDs pinned to the top of the sidebar. Optional so older saved state still decodes.
+    var pinnedSessionIDs: [String]?
 
     var initial: String { String(name.prefix(1)).uppercased() }
 }

@@ -10,6 +10,7 @@ struct AgentTilesApp: App {
         TerminalLayer.install(on: store)        // Sources/Terminal
         SessionDiscovery.install(on: store)     // Sources/Services (projects, sessions, folder watching)
         AgentMonitoring.install(on: store)      // Sources/Services (agent state, notifications, usage, schedules)
+        WorkspacePersistence.install(on: store) // Sources/Store (restore + autosave tabs and terminals per profile)
         _store = State(initialValue: store)
     }
 
@@ -20,7 +21,7 @@ struct AgentTilesApp: App {
                 .environment(store)
                 .frame(minWidth: 900, minHeight: 560)
         } defaultValue: {
-            store.profiles.first?.id ?? UUID()
+            store.lastProfileID ?? store.profiles.first?.id ?? UUID()
         }
         // One compact top row (tab bar) instead of a title bar + tab bar.
         .windowStyle(.hiddenTitleBar)
@@ -35,6 +36,10 @@ final class WindowContext {
     var profileID: UUID
     var showInspector = true
     var showSidebar = true
+    /// The ⌘K search palette is open.
+    var showPalette = false
+    /// A sheet the sidebar should present ("addFolder" / "newProfile"), requested from elsewhere (the palette).
+    var requestedSheet: String?
     /// Inspector shows agents for this profile only, or all profiles.
     var inspectorShowsAllProfiles = false
 

@@ -18,6 +18,11 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("w", modifiers: [.command, .option])
         }
+        CommandGroup(before: .sidebar) {
+            Button("Search…") { context?.showPalette.toggle() }
+                .keyboardShortcut("k")
+            Divider()
+        }
         CommandMenu("Profiles") {
             ForEach(Array(store.profiles.enumerated()), id: \.element.id) { index, profile in
                 Button(profile.name) { context?.profileID = profile.id }

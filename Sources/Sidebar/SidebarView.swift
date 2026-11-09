@@ -24,10 +24,14 @@ struct SidebarView: View {
             .gesture(WindowDragGesture())
 
             ProfileSwitcher(onNewProfile: { sheet = .newProfile }, onProfileSettings: { sheet = .profileSettings })
+                .padding(.horizontal, 10).padding(.bottom, 6)
+
+            SidebarSearchButton()
                 .padding(.horizontal, 10).padding(.bottom, 4)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    PinnedSection()
                     ProjectsSection(onAddFolder: { sheet = .addFolder })
                     SchedulesSection()
                 }
@@ -37,6 +41,11 @@ struct SidebarView: View {
 
         }
         .background(Theme.panel)
+        .onChange(of: context.requestedSheet) { _, request in
+            guard let request else { return }
+            sheet = SidebarSheet(rawValue: request)
+            context.requestedSheet = nil
+        }
         .sheet(item: $sheet) { kind in
             Group {
                 switch kind {

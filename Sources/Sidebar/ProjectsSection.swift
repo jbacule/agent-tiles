@@ -118,10 +118,13 @@ private struct ProjectRow: View {
     }
 }
 
-private struct SessionRow: View {
+struct SessionRow: View {
     let session: ClaudeSession
     let isCurrent: Bool
     let now: Date
+    var inset: CGFloat = SidebarMetrics.nestedInset
+    /// Shown after the title in faint text (the project name in the Pinned section).
+    var detail: String? = nil
 
     @Environment(AppStore.self) private var store
     @State private var hovering = false
@@ -136,9 +139,17 @@ private struct SessionRow: View {
                 .foregroundStyle(terminal != nil ? Theme.fg : Theme.muted)
                 .lineLimit(1)
                 .truncationMode(.tail)
+            if let detail {
+                Text(detail).font(.system(size: 11)).foregroundStyle(Theme.faint).lineLimit(1)
+            }
             Spacer(minLength: 4)
             if hovering {
                 HStack(spacing: 2) {
+                    let pinned = store.isPinned(session)
+                    SidebarIconButton(systemImage: pinned ? "pin.slash" : "pin", help: pinned ? "Unpin" : "Pin",
+                                      hoverFill: Theme.panel) {
+                        store.togglePin(session)
+                    }
                     SidebarIconButton(systemImage: "rectangle.split.2x1", help: "Open in split", hoverFill: Theme.panel) {
                         store.open(session, mode: .splitRight)
                     }
@@ -152,7 +163,7 @@ private struct SessionRow: View {
                     .foregroundStyle(Theme.faint)
             }
         }
-        .padding(.leading, SidebarMetrics.nestedInset).padding(.trailing, 6)
+        .padding(.leading, inset).padding(.trailing, 6)
         .frame(height: SidebarMetrics.rowHeight)
         .hoverRow(hovering, selected: isCurrent)
         .contentShape(Rectangle())
@@ -164,6 +175,7 @@ private struct SessionRow: View {
             Button("Open in Split Right") { store.open(session, mode: .splitRight) }
             Button("Open in Split Down") { store.open(session, mode: .splitDown) }
             Divider()
+            Button(store.isPinned(session) ? "Unpin" : "Pin") { store.togglePin(session) }
             Button("Copy Session ID") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(session.id, forType: .string)

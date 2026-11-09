@@ -14,6 +14,7 @@ struct WindowRoot: View {
                     .focusedSceneValue(\.windowContext, context)
                     .onChange(of: context.profileID) { old, new in
                         profileID = new
+                        store.lastProfileID = new
                         store.profilesWithOpenWindow.remove(old)
                         store.profilesWithOpenWindow.insert(new)
                     }
@@ -26,6 +27,7 @@ struct WindowRoot: View {
             context = WindowContext(profileID: id)
             profileID = id
             store.profilesWithOpenWindow.insert(id)
+            store.lastProfileID = id
         }
         .onDisappear {
             if let id = context?.profileID { store.profilesWithOpenWindow.remove(id) }
@@ -89,6 +91,20 @@ private struct WindowContent: View {
             StatusBarView()
         }
         .animation(.easeInOut(duration: 0.2), value: context.showInspector)
+        .overlay(alignment: .top) {
+            if context.showPalette {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.35)
+                        .contentShape(Rectangle())
+                        .onTapGesture { context.showPalette = false }
+                    CommandPalette(onAddFolder: { context.requestedSheet = "addFolder" },
+                                   onNewProfile: { context.requestedSheet = "newProfile" })
+                        .padding(.top, 90)
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: context.showPalette)
         // Run under the hidden title bar so the tab bar, sidebar toggle and agents header share the
         // traffic lights' row (see WindowChromeConfigurator).
         .ignoresSafeArea(.container, edges: .top)
