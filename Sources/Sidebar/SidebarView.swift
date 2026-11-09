@@ -41,11 +41,9 @@ struct SidebarView: View {
 
         }
         .background(Theme.panel)
-        .onChange(of: context.requestedSheet) { _, request in
-            guard let request else { return }
-            sheet = SidebarSheet(rawValue: request)
-            context.requestedSheet = nil
-        }
+        .onChange(of: context.requestedSheet) { _, request in presentRequested(request) }
+        // A request made while the sidebar was hidden arrives with the sidebar's first appearance.
+        .onAppear { presentRequested(context.requestedSheet) }
         .sheet(item: $sheet) { kind in
             Group {
                 switch kind {
@@ -57,5 +55,11 @@ struct SidebarView: View {
             .environment(store)
             .environment(context)
         }
+    }
+
+    private func presentRequested(_ request: String?) {
+        guard let request else { return }
+        sheet = SidebarSheet(rawValue: request)
+        context.requestedSheet = nil
     }
 }

@@ -32,7 +32,9 @@ struct SidebarSearchButton: View {
                 Image(systemName: "magnifyingglass").font(.system(size: 11.5, weight: .medium))
                 Text("Search")
                 Spacer(minLength: 4)
-                Text("⌘K").font(Theme.monoSmall).foregroundStyle(Theme.faint)
+                if let keys = ShortcutStore.shared.binding(for: .search)?.display {
+                    Text(keys).font(Theme.monoSmall).foregroundStyle(Theme.faint)
+                }
             }
             .font(.system(size: 12.5))
             .foregroundStyle(hovering ? Theme.fg : Theme.muted)
@@ -43,7 +45,7 @@ struct SidebarSearchButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help("Search sessions, projects, terminals and schedules (⌘K)")
+        .help("Search sessions, projects, terminals and schedules" + ShortcutStore.shared.hint(.search))
     }
 }
 

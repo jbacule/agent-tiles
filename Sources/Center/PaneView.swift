@@ -81,13 +81,13 @@ private struct PaneHeader: View {
                     Button { store.toggleMaximized(terminal.id) } label: {
                         Image(systemName: "arrow.down.right.and.arrow.up.left")
                     }
-                    .help("Restore split (⇧⌘↩)")
+                    .help("Restore split" + ShortcutStore.shared.hint(.toggleMaximize))
                 }
                 PaneMenu(terminal: terminal, isMaximized: isMaximized, inSplit: paneCount > 1)
                 Button { store.kill(terminal.id) } label: {
                     Image(systemName: "xmark")
                 }
-                .help("End terminal")
+                .help("End terminal" + ShortcutStore.shared.hint(.endTerminal))
             }
             .buttonStyle(IconButtonStyle(size: 24))
         }

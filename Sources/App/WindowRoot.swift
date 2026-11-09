@@ -110,8 +110,8 @@ private struct WindowContent: View {
                     Color.black.opacity(0.35)
                         .contentShape(Rectangle())
                         .onTapGesture { context.showPalette = false }
-                    CommandPalette(onAddFolder: { context.requestedSheet = "addFolder" },
-                                   onNewProfile: { context.requestedSheet = "newProfile" })
+                    CommandPalette(onAddFolder: { context.requestSheet("addFolder") },
+                                   onNewProfile: { context.requestSheet("newProfile") })
                         .padding(.top, 90)
                 }
                 .transition(.opacity)
@@ -212,7 +212,7 @@ struct SidebarToggleButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(context.showSidebar ? "Hide sidebar" : "Show sidebar")
+        .help((context.showSidebar ? "Hide sidebar" : "Show sidebar") + ShortcutStore.shared.hint(.toggleSidebar))
     }
 }
 
@@ -230,7 +230,8 @@ struct InspectorToggleButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(context.showInspector ? "Hide agents panel" : "Show agents panel")
+        .help((context.showInspector ? "Hide agents panel" : "Show agents panel")
+              + ShortcutStore.shared.hint(.toggleInspector))
     }
 }
 
@@ -244,16 +245,7 @@ struct AttentionPill: View {
         let waiting = store.agents(in: nil).filter { $0.state == .needsYou }
         if !waiting.isEmpty {
             Button {
-                guard let next = waiting.first else { return }
-                if next.profileID == context.profileID {
-                    store.focus(next.id)
-                } else if store.profilesWithOpenWindow.contains(next.profileID) {
-                    store.focus(next.id)
-                    openWindow(value: next.profileID)
-                } else {
-                    context.profileID = next.profileID
-                    store.focus(next.id)
-                }
+                context.jumpToWaitingAgent(store: store, openWindow: openWindow)
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "bell").font(.system(size: 10.5, weight: .semibold))
@@ -267,7 +259,7 @@ struct AttentionPill: View {
             }
             .buttonStyle(.plain)
             .fixedSize()
-            .help("Jump to the next agent waiting for approval")
+            .help("Jump to the next agent waiting for approval" + ShortcutStore.shared.hint(.jumpToWaitingAgent))
         }
     }
 }

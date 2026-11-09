@@ -186,8 +186,9 @@ private struct ProfileMenuRow: View {
                               help: hasWindow ? "Show its window" : "Open in new window",
                               hoverFill: Theme.panel, isOn: hasWindow, action: openInWindow)
                 .frame(height: 20)
-        } else if index < 9 {
-            Text("⌃\(index + 1)")
+        } else if index < ShortcutAction.profiles.count,
+                  let keys = ShortcutStore.shared.binding(for: ShortcutAction.profiles[index])?.display {
+            Text(keys)
                 .font(Theme.monoSmall)
                 .foregroundStyle(Theme.faint)
         }

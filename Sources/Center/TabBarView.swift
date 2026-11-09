@@ -31,7 +31,7 @@ struct TabBarView: View {
                     }
                     .buttonStyle(NewTabButtonStyle())
                     .disabled(!canCreate)
-                    .help("New terminal tab")
+                    .help("New terminal tab" + ShortcutStore.shared.hint(.newTerminalTab))
                     // Empty space after the tabs: the only part of the tab bar that drags the window,
                     // and the drop target for "past the last tab".
                     Color.clear
@@ -132,7 +132,7 @@ private struct TabItemView: View {
             }
             .buttonStyle(IconButtonStyle(size: 20))
             .opacity(isActive || hovering ? 0.8 : 0)
-            .help("Close tab (terminals keep running in background)")
+            .help("Close tab, terminals keep running in background" + ShortcutStore.shared.hint(.closeTab))
         }
         .foregroundStyle(isActive || hovering ? Theme.fg : Theme.muted)
         .padding(.leading, 12)

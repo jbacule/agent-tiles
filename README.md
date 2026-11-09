@@ -16,6 +16,31 @@ Design reference: `docs/design/mockup.html` (open in a browser).
 - **Pane menu:** the `…` in a pane header splits it, maximizes it to fill the tab (also double-click the header, or ⇧⌘↩), moves it to a new tab, or sends it to the background.
 - **Panes:** drag a pane by its header. Drop it on another pane's edge to split beside it, or on the middle to swap the two. Drop it on a tab to move it into that tab. Hold it over a tab briefly and that tab opens, so you can drop at an exact edge. Drop it past the last tab to give it its own tab.
 
+## Keyboard shortcuts
+
+Every action in the menus has a shortcut you can change in **Settings ▸ Shortcuts** (⌘,). Click a shortcut, press the new keys; Esc cancels, ⌫ removes it. Shortcuts need ⌘, ⌃ or ⌥ (function keys excepted) so plain keys still reach the terminal. Assigning keys another action uses moves them to the new action. Tooltips and the sidebar show the current keys.
+
+| Action | Default |
+|---|---|
+| New terminal tab / new Claude session | ⌘T / ⇧⌘T |
+| Split right / split down | ⌘D / ⇧⌘D |
+| Add folder / new profile | ⌘O / ⇧⌘N |
+| Reveal project in Finder | ⌥⌘R |
+| Maximize or restore pane | ⇧⌘↩ |
+| Next / previous pane | ⌘] / ⌘[ |
+| Move pane to new tab / send to background | ⌥⌘T / ⌥⌘W |
+| Next / previous tab | ⇧⌘] / ⇧⌘[ |
+| Close tab (terminals keep running) | ⇧⌘W |
+| Go to tab 1–8 / last tab | ⌘1–⌘8 / ⌘9 |
+| Jump to agent waiting for approval | ⇧⌘J |
+| Allow / allow always / deny (active pane) | ⌥⌘1 / ⌥⌘2 / ⌥⌘3 |
+| Search | ⌘K |
+| Toggle sidebar / agents panel | ⌃⌘S / ⌃⌘I |
+| Switch to profile 1–9 | ⌃1–⌃9 |
+| Next / previous profile | ⌃⌘] / ⌃⌘[ |
+
+End Terminal, Profile Settings and Show Agents From All Profiles have no default; give them one in Settings. Changes are saved in UserDefaults (`shortcuts.overrides`), only for actions you changed.
+
 ## Build
 
 Requires Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
@@ -33,6 +58,7 @@ The `.xcodeproj` is generated; edit `project.yml` instead.
 | Folder | What lives there |
 |---|---|
 | `Sources/App` | App entry, window per profile, menu commands |
+| `Sources/Shortcuts`, `Sources/Settings` | Customizable shortcuts and the Settings window |
 | `Sources/Models` | Profiles, projects, Claude sessions, terminals, pane tree |
 | `Sources/Store` | `AppStore`, the shared state and actions |
 | `Sources/Theme` | Color tokens and small shared views |
