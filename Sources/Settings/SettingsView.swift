@@ -1,14 +1,127 @@
 import SwiftUI
 
-/// The app's Settings window (⌘,).
+/// The app's Settings window (⌘,): a section list on the left, the section on the right, in the main
+/// window's style (panel sidebar, bg content, 38pt top band shared with the traffic lights).
 struct SettingsView: View {
-    var body: some View {
-        TabView {
-            ShortcutSettingsView()
-                .tabItem { Label("Shortcuts", systemImage: "keyboard") }
+    enum Section: String, CaseIterable, Identifiable {
+        case shortcuts = "Shortcuts"
+        case about = "About"
+        var id: String { rawValue }
+        var icon: String {
+            switch self {
+            case .shortcuts: "keyboard"
+            case .about: "info.circle"
+            }
         }
-        .frame(width: 620, height: 600)
-        .background(Theme.panel)
+    }
+
+    @AppStorage("settings.section") private var section: Section = .shortcuts
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Color.clear
+                    .frame(height: WindowChrome.topBarHeight)
+                    .contentShape(Rectangle())
+                    .gesture(WindowDragGesture())
+                SectionLabel(title: "Settings")
+                    .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 6)
+                ForEach(Section.allCases) { item in
+                    SettingsNavRow(title: item.rawValue, icon: item.icon, isSelected: section == item) {
+                        section = item
+                    }
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 8)
+            .frame(width: 190)
+            .frame(maxHeight: .infinity)
+            .background(Theme.panel)
+            .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
+
+            VStack(spacing: 0) {
+                HStack {
+                    Text(section.rawValue)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.fg)
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .frame(height: WindowChrome.topBarHeight)
+                .contentShape(Rectangle())
+                .gesture(WindowDragGesture())
+                .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
+
+                switch section {
+                case .shortcuts: ShortcutSettingsView()
+                case .about: AboutSettingsView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.bg)
+        }
+        .ignoresSafeArea()
+        .frame(width: 780, height: 600)
+        .background(WindowChromeConfigurator(isMovable: true))
+    }
+}
+
+/// A row in the Settings section list, styled like the sidebar's rows.
+private struct SettingsNavRow: View {
+    let title: String
+    let icon: String
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(isSelected ? Theme.accent : Theme.muted)
+                    .frame(width: 18)
+                Text(title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(isSelected || hovering ? Theme.fg : Theme.muted)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 30)
+            .hoverRow(hovering, selected: isSelected)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// App icon, name and version.
+private struct AboutSettingsView: View {
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "Version \(short) (\(build))"
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 96, height: 96)
+            Text("Agent Tiles")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Theme.fg)
+            Text(version)
+                .font(Theme.monoSmall)
+                .foregroundStyle(Theme.muted)
+            Text("A native macOS workspace for Claude Code.")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.muted)
+                .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -84,7 +197,6 @@ struct ShortcutSettingsView: View {
                 .padding(.horizontal, 20).padding(.vertical, 10)
                 .overlay(alignment: .top) { Theme.line.frame(height: 1) }
         }
-        .background(Theme.panel)
     }
 
     private func row(_ action: ShortcutAction) -> some View {

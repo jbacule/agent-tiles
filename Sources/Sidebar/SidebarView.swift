@@ -13,9 +13,10 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Traffic-light strip (the title bar is hidden), with the sidebar toggle on the right.
-            HStack {
+            // Traffic-light strip (the title bar is hidden), with Settings and the sidebar toggle on the right.
+            HStack(spacing: 2) {
                 Spacer()
+                SettingsButton()
                 SidebarToggleButton()
             }
             .padding(.trailing, 8)

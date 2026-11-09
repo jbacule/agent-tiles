@@ -110,29 +110,34 @@ private struct PaneMenu: View {
     let inSplit: Bool
 
     var body: some View {
-        Menu {
-            Button("Split Right", systemImage: "rectangle.split.2x1") { store.split(terminal.id, mode: .splitRight) }
-            Button("Split Down", systemImage: "rectangle.split.1x2") { store.split(terminal.id, mode: .splitDown) }
-            Divider()
-            Button(isMaximized ? "Restore Split" : "Maximize Pane",
-                   systemImage: isMaximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
-                store.toggleMaximized(terminal.id)
-            }
-            .disabled(!inSplit)
-            Button("Move to New Tab", systemImage: "macwindow.badge.plus") {
-                store.movePaneToNewTab(terminal.id, in: terminal.profileID)
-            }
-            .disabled(!inSplit)
-            Divider()
-            Button("Send to Background", systemImage: "arrow.down.right.square") { store.detach(terminal.id) }
-            Button("End Terminal", systemImage: "xmark", role: .destructive) { store.kill(terminal.id) }
-        } label: {
-            Image(systemName: "ellipsis").font(.system(size: 12)).foregroundStyle(Theme.muted)
+        ThemedMenu(items: {
+            [
+                .button("Split Right", icon: "rectangle.split.2x1", shortcut: .splitRight) {
+                    store.split(terminal.id, mode: .splitRight)
+                },
+                .button("Split Down", icon: "rectangle.split.1x2", shortcut: .splitDown) {
+                    store.split(terminal.id, mode: .splitDown)
+                },
+                .divider,
+                .button(isMaximized ? "Restore Split" : "Maximize Pane",
+                        icon: isMaximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                        shortcut: .toggleMaximize, disabled: !inSplit) {
+                    store.toggleMaximized(terminal.id)
+                },
+                .button("Move to New Tab", icon: "macwindow.badge.plus", shortcut: .movePaneToNewTab, disabled: !inSplit) {
+                    store.movePaneToNewTab(terminal.id, in: terminal.profileID)
+                },
+                .divider,
+                .button("Send to Background", icon: "arrow.down.right.square", shortcut: .sendPaneToBackground) {
+                    store.detach(terminal.id)
+                },
+                .button("End Terminal", icon: "xmark", shortcut: .endTerminal, destructive: true) {
+                    store.kill(terminal.id)
+                },
+            ]
+        }) {
+            EllipsisMenuLabel(size: 24)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .frame(width: 24, height: 24)
         .help("Pane actions")
     }
 }

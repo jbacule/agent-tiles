@@ -14,20 +14,16 @@ struct ClaudeAccountPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Picker("Claude account", selection: Binding(
-                get: { selection ?? "" },
-                set: { value in
+            ThemedDropdown(
+                selection: selection ?? "",
+                options: [.init(value: "", title: "Same as the claude command (\(ClaudeAccounts.displayPath(ClaudeAccounts.commandDirectory)))"),
+                          .divider]
+                    + options.map { .init(value: $0, title: $0) }
+                    + [.divider, .init(value: "__choose__", title: "Other folder…")],
+                mono: true,
+                onSelect: { value in
                     if value == "__choose__" { choose() } else { selection = value.isEmpty ? nil : value }
                 })
-            ) {
-                Text("Same as the claude command (\(ClaudeAccounts.displayPath(ClaudeAccounts.commandDirectory)))").tag("")
-                Divider()
-                ForEach(options, id: \.self) { Text($0).tag($0) }
-                Divider()
-                Text("Other folder…").tag("__choose__")
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
 
             Text("Sessions, hooks, usage and new terminals in this profile use this account (CLAUDE_CONFIG_DIR).")
                 .font(.system(size: 11))

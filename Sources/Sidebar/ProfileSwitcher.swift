@@ -11,6 +11,7 @@ struct ProfileSwitcher: View {
     @Environment(WindowContext.self) private var context
     @State private var showMenu = false
     @State private var hovering = false
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let profile = store.profile(context.profileID)
@@ -54,8 +55,8 @@ struct ProfileSwitcher: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .accessibilityLabel("Switch profile, current: \(profile?.name ?? "")")
-        .popover(isPresented: $showMenu, arrowEdge: .bottom) {
-            ProfileMenu(dismiss: { showMenu = false }, onNewProfile: {
+        .themedPopup(isPresented: $showMenu) {
+            ProfileMenu(openWindow: { openWindow(value: $0) }, dismiss: { showMenu = false }, onNewProfile: {
                 showMenu = false
                 onNewProfile()
             }, onProfileSettings: {
@@ -77,13 +78,14 @@ struct ProfileSwitcher: View {
 
 /// The profile list shown by `ProfileSwitcher`.
 private struct ProfileMenu: View {
+    /// The popup is hosted outside the window's SwiftUI scene, so window actions come from the switcher.
+    var openWindow: (UUID) -> Void
     var dismiss: () -> Void
     var onNewProfile: () -> Void
     var onProfileSettings: () -> Void
 
     @Environment(AppStore.self) private var store
     @Environment(WindowContext.self) private var context
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -98,25 +100,25 @@ private struct ProfileMenu: View {
                     openInWindow: { openInWindow(profile.id) }
                 )
             }
-            Rectangle().fill(Theme.line2).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 2)
-            MenuActionRow(icon: "slider.horizontal.3", title: "Profile settings…", action: onProfileSettings)
-            MenuActionRow(icon: "plus", title: "New profile…", action: onNewProfile)
+            MenuDivider()
+            ThemedMenuRow(item: .button("Profile Settings…", icon: "slider.horizontal.3", shortcut: .profileSettings,
+                                        action: onProfileSettings), action: onProfileSettings)
+            ThemedMenuRow(item: .button("New Profile…", icon: "plus", shortcut: .newProfile,
+                                        action: onNewProfile), action: onNewProfile)
             Text("⌥-click or right-click a profile to open it in its own window")
                 .font(.system(size: 10.5))
                 .foregroundStyle(Theme.faint)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 2)
         }
-        .padding(4)
         .frame(width: 260)
-        .background(Theme.raise)
     }
 
     private func select(_ id: UUID) {
         dismiss()
         guard id != context.profileID else { return }
         if store.profilesWithOpenWindow.contains(id) {
-            openWindow(value: id)
+            openWindow(id)
         } else {
             context.profileID = id
         }
@@ -125,7 +127,7 @@ private struct ProfileMenu: View {
     private func openInWindow(_ id: UUID) {
         dismiss()
         guard id != context.profileID else { return }
-        openWindow(value: id)
+        openWindow(id)
     }
 }
 
@@ -192,30 +194,5 @@ private struct ProfileMenuRow: View {
                 .font(Theme.monoSmall)
                 .foregroundStyle(Theme.faint)
         }
-    }
-}
-
-/// A plain action row at the bottom of the profile menu.
-private struct MenuActionRow: View {
-    var icon: String
-    var title: String
-    var action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                Color.clear.frame(width: 14, height: 1)
-                Image(systemName: icon).font(.system(size: 11, weight: .medium)).frame(width: 22)
-                Text(title)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(hovering ? Theme.fg : Theme.muted)
-            .padding(.horizontal, 8).frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 5).fill(hovering ? Theme.accentSoft : .clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
     }
 }

@@ -69,12 +69,11 @@ struct InspectorView: View {
                 .font(Theme.sectionLabel).tracking(0.8).foregroundStyle(Theme.faint)
             Spacer()
             if hooks.isConnected {
-                Menu {
-                    Button("Disconnect Claude Code…") { confirmDisconnect = true }
-                } label: {
-                    Image(systemName: "ellipsis").foregroundStyle(Theme.muted)
+                ThemedMenu(items: {
+                    [.button("Disconnect Claude Code…", icon: "bolt.slash", destructive: true) { confirmDisconnect = true }]
+                }) {
+                    EllipsisMenuLabel(size: 24)
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .help("Claude Code hooks are connected")
             }
         }

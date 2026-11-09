@@ -31,12 +31,10 @@ struct AddFolderSheet: View {
                 }
             }
             SheetField(label: "Profile") {
-                Picker("Profile", selection: Binding(get: { profileID ?? context.profileID }, set: { profileID = $0 })) {
-                    ForEach(store.profiles) { Text($0.name).tag($0.id) }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .frame(maxWidth: 220, alignment: .leading)
+                ThemedDropdown(selection: profileID ?? context.profileID,
+                               options: store.profiles.map { .init(value: $0.id, title: $0.name) },
+                               onSelect: { profileID = $0 })
+                    .frame(maxWidth: 220, alignment: .leading)
             }
             SheetField(label: "Session source") {
                 sessionSource

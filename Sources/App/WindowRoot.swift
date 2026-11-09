@@ -216,6 +216,25 @@ struct SidebarToggleButton: View {
     }
 }
 
+/// Opens the Settings window (⌘,). Lives in the sidebar's top strip, next to the sidebar toggle.
+struct SettingsButton: View {
+    @Environment(\.openSettings) private var openSettings
+    @State private var hovering = false
+
+    var body: some View {
+        Button { openSettings() } label: {
+            Image(systemName: "gearshape").font(.system(size: 13))
+                .foregroundStyle(hovering ? Theme.fg : Theme.muted)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Settings (⌘,)")
+        .accessibilityLabel("Settings")
+    }
+}
+
 /// Show/hide the agents panel. Lives at the right end of the tab bar.
 struct InspectorToggleButton: View {
     @Environment(WindowContext.self) private var context

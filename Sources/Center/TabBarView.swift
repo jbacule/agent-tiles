@@ -61,29 +61,26 @@ struct TabBarView: View {
                         delegate: TabBarEndDropDelegate(store: store, profileID: profileID, isTargeted: $endTargeted))
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
 
-            Menu {
-                Button("Split Right", systemImage: "rectangle.split.2x1") {
-                    store.newShell(inProfile: profileID, mode: .splitRight)
-                }
-                .disabled(!canCreate)
-                Button("Split Down", systemImage: "rectangle.split.1x2") {
-                    store.newShell(inProfile: profileID, mode: .splitDown)
-                }
-                .disabled(!canCreate)
-                Divider()
+            ThemedMenu(items: {
                 let maximized = workspace.activeTab?.maximizedPane != nil
-                Button(maximized ? "Restore Split" : "Maximize Pane",
-                       systemImage: maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
-                    if let id = workspace.activeTerminalID { store.toggleMaximized(id) }
-                }
-                .disabled((workspace.activeTab?.layout.terminalIDs.count ?? 0) < 2)
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                return [
+                    .button("Split Right", icon: "rectangle.split.2x1", shortcut: .splitRight, disabled: !canCreate) {
+                        store.newShell(inProfile: profileID, mode: .splitRight)
+                    },
+                    .button("Split Down", icon: "rectangle.split.1x2", shortcut: .splitDown, disabled: !canCreate) {
+                        store.newShell(inProfile: profileID, mode: .splitDown)
+                    },
+                    .divider,
+                    .button(maximized ? "Restore Split" : "Maximize Pane",
+                            icon: maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                            shortcut: .toggleMaximize,
+                            disabled: (workspace.activeTab?.layout.terminalIDs.count ?? 0) < 2) {
+                        if let id = workspace.activeTerminalID { store.toggleMaximized(id) }
+                    },
+                ]
+            }) {
+                EllipsisMenuLabel(size: 28)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .frame(width: 28, height: 28)
             .help("Tab actions")
             .padding(.horizontal, 6)
             .frame(maxHeight: .infinity)
