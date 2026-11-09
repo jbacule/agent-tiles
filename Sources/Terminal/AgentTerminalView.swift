@@ -66,10 +66,23 @@ final class AgentTerminalView: LocalProcessTerminalView {
 
     // MARK: Focus
 
+    /// Only the focused pane shows a cursor; SwiftTerm would draw a hollow box in every other pane.
+    private var caretFocused = false
+
+    /// SwiftTerm's caret is an internal `CaretView` that it adds and removes as the cursor moves.
+    private static func isCaret(_ view: NSView) -> Bool { String(describing: type(of: view)) == "CaretView" }
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        if Self.isCaret(subview) { subview.isHidden = !caretFocused }
+    }
+
     override var hasFocus: Bool {
         get { super.hasFocus }
         set {
             super.hasFocus = newValue
+            caretFocused = newValue
+            subviews.filter(Self.isCaret).forEach { $0.isHidden = !newValue }
             guard newValue else { return }
             let id = terminalID
             MainActor.assumeIsolated { onFocus?(id) }
