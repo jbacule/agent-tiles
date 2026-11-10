@@ -32,9 +32,12 @@ targets:
     info:
       path: Resources/Info.plist
       properties:
-        CFBundleDisplayName: Agent Tiles
+        CFBundleDisplayName: $(PRODUCT_NAME)
         CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        # Set by scripts/install.sh to the commit count, so About shows which build is installed.
+        CFBundleVersion: $(AGENT_TILES_BUILD_NUMBER)
+        # Application Support folder for state, workspaces and hook events (see AppPaths.swift).
+        AgentTilesSupportFolder: $(AGENT_TILES_SUPPORT_FOLDER)
         LSApplicationCategoryType: public.app-category.developer-tools
         NSHumanReadableCopyright: ""
         # Private pasteboard type for dragging tabs and panes inside the app.
@@ -44,8 +47,19 @@ targets:
             UTTypeConformsTo: [public.data]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.jbacule.AgentTiles
-        PRODUCT_NAME: Agent Tiles
         ENABLE_APP_SANDBOX: NO
         GENERATE_INFOPLIST_FILE: NO
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        AGENT_TILES_BUILD_NUMBER: "1"
+      # Debug is "Agent Tiles Dev": its own bundle ID, data folder, settings, notifications and icon, so it
+      # runs next to the installed app (Release, see scripts/install.sh) without sharing anything.
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: dev.jbacule.AgentTiles.dev
+          PRODUCT_NAME: Agent Tiles Dev
+          AGENT_TILES_SUPPORT_FOLDER: AgentTiles-Dev
+          ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon-Dev
+        Release:
+          PRODUCT_BUNDLE_IDENTIFIER: dev.jbacule.AgentTiles
+          PRODUCT_NAME: Agent Tiles
+          AGENT_TILES_SUPPORT_FOLDER: AgentTiles
+          ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

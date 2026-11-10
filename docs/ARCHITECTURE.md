@@ -21,6 +21,9 @@
 ## Transcript format (observed)
 Each line of a session `.jsonl` is a JSON object with `type`. Useful types: `custom-title` (`customTitle`), `summary` (`summary`), `last-prompt` (`lastPrompt`), `user` (`message.content`, `cwd`, `gitBranch`, `timestamp`).
 
+## Dev and installed builds
+Debug builds are "Agent Tiles Dev" (bundle ID `dev.jbacule.AgentTiles.dev`); Release builds are "Agent Tiles". `AppPaths` reads the data folder name from `AgentTilesSupportFolder` in Info.plist (`AgentTiles-Dev` / `AgentTiles`); state, workspaces, the hook script and the events folder all live there. Terminals get `AGENT_TILES_APP=<folder>`, and each app's hook script forwards only events from its own terminals, so both apps can be connected to Claude Code at once. Hook entries in `settings.json` are recognised by `<folder>/hooks/agent-tiles-hook`.
+
 ## Build notes
 - SwiftTerm is pinned to 1.11.2. Newer versions add a package build plugin (needs Xcode trust) and Metal shaders (needs the Metal toolchain).
 - App Sandbox is off: the app spawns shells and reads `~/.claude`.

@@ -283,9 +283,7 @@ final class AppStore {
     }
 
     private var stateURL: URL {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("AgentTiles", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = AppPaths.supportDirectory
         return dir.appendingPathComponent("state.json")
     }
 

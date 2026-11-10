@@ -107,6 +107,7 @@ final class PTYBackend: NSObject, TerminalBackend {
         env["TERM"] = "xterm-256color"
         env["COLORTERM"] = "truecolor"
         env["AGENT_TILES_TERMINAL_ID"] = id.uuidString
+        env["AGENT_TILES_APP"] = AppPaths.folderName   // which app's hook script forwards this terminal's events
         if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
         if env["HOME"] == nil { env["HOME"] = FileManager.default.homeDirectoryForCurrentUser.path }
         return env

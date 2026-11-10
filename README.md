@@ -49,11 +49,23 @@ End Terminal, Profile Settings and Show Agents From All Profiles have no default
 
 Requires Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
+There are two apps, so you can use Agent Tiles while developing it:
+
+| | **Agent Tiles** (installed) | **Agent Tiles Dev** |
+|---|---|---|
+| Configuration | Release, built from the last commit | Debug, built from the working tree |
+| Where | `/Applications` | `.derived/Build/Products/Debug` |
+| Bundle ID | `dev.jbacule.AgentTiles` | `dev.jbacule.AgentTiles.dev` |
+| Data | `~/Library/Application Support/AgentTiles` | `~/Library/Application Support/AgentTiles-Dev` |
+
+They share nothing: saved state, settings, notifications and Claude Code hook events are separate, and both can run at once. Dev has a DEV band on its icon. Each connects to Claude Code on its own (Agents panel → Connect Claude Code).
+
 ```bash
-xcodegen generate
-xcodebuild -project AgentTiles.xcodeproj -scheme AgentTiles -derivedDataPath .derived build
-open ".derived/Build/Products/Debug/Agent Tiles.app"
+scripts/dev.sh        # build and relaunch Agent Tiles Dev (first run copies your profiles and projects)
+scripts/install.sh    # build HEAD as Release and install to /Applications (asks before quitting the running app)
 ```
+
+The workflow: change code, run `scripts/dev.sh` as often as you like, commit, and run `scripts/install.sh` when you want the change in the app you use. Install builds a clean copy of the last commit, so uncommitted work never ends up in it. About shows the build number (the commit count).
 
 The `.xcodeproj` is generated; edit `project.yml` instead.
 

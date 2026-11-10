@@ -2,7 +2,7 @@ import Foundation
 import AppKit
 
 /// Remembers each profile's tabs, split layout and terminals across launches, in
-/// `~/Library/Application Support/AgentTiles/workspaces.json`.
+/// `workspaces.json` in `AppPaths.supportDirectory`.
 ///
 /// A terminal is saved as its project + folder, and the Claude session it was running (if any). On launch,
 /// Claude terminals come back as `claude --resume <id>` and plain shells as a fresh shell in the same
@@ -48,9 +48,7 @@ enum WorkspacePersistence {
     private static var lastOpenWindows: [UUID] = []
 
     static var url: URL {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("AgentTiles", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = AppPaths.supportDirectory
         return dir.appendingPathComponent("workspaces.json")
     }
 

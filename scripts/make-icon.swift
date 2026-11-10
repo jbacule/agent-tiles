@@ -1,6 +1,7 @@
 #!/usr/bin/env swift
 // Renders the Agent Tiles app icon into Resources/Assets.xcassets/AppIcon.appiconset.
-// Usage: swift scripts/make-icon.swift [output-dir]
+// Usage: swift scripts/make-icon.swift [--dev] [output-dir]
+//   --dev draws a "DEV" band for the Debug build and writes AppIcon-Dev.appiconset by default.
 // Colors come from Sources/Theme (dark variant).
 import AppKit
 
@@ -20,6 +21,9 @@ func fillGradient(_ ctx: CGContext, _ path: CGPath, _ top: CGColor, _ bottom: CG
     ctx.drawLinearGradient(g, start: CGPoint(x: rect.midX, y: rect.maxY), end: CGPoint(x: rect.midX, y: rect.minY), options: [])
     ctx.restoreGState()
 }
+
+let args = CommandLine.arguments.dropFirst()
+let dev = args.contains("--dev")
 
 /// Draws on a 1024pt canvas (origin bottom-left), scaled to `px`.
 func render(px: Int) -> Data {
@@ -85,11 +89,34 @@ func render(px: Int) -> Data {
     statusTile(topRight, 0x6fd6e8, 0x2a9fb5)   // working
     statusTile(botRight, 0xf7c36c, 0xd9902a)   // needs you
 
+    if dev { devBand(ctx, body: body, bodyPath: bodyPath) }
+
     let img = ctx.makeImage()!
     return NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])!
 }
 
-let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "Resources/Assets.xcassets/AppIcon.appiconset"
+/// A red-orange "DEV" band across the bottom of the body, clipped to its rounded corners.
+func devBand(_ ctx: CGContext, body: CGRect, bodyPath: CGPath) {
+    let band = CGRect(x: body.minX, y: body.minY, width: body.width, height: 210)
+    ctx.saveGState()
+    ctx.addPath(bodyPath); ctx.clip()
+    fillGradient(ctx, CGPath(rect: band, transform: nil), c(0xf27a54), c(0xd4502c), band)
+    ctx.setFillColor(c(0xffffff, 0.25)); ctx.fill(CGRect(x: band.minX, y: band.maxY - 4, width: band.width, height: 4))
+    ctx.restoreGState()
+
+    let font = NSFont.systemFont(ofSize: 132, weight: .heavy)
+    let text = NSAttributedString(string: "DEV", attributes: [
+        .font: font, .foregroundColor: NSColor.white, .kern: 18,
+    ])
+    let line = CTLineCreateWithAttributedString(text)
+    let bounds = CTLineGetImageBounds(line, ctx)
+    ctx.textPosition = CGPoint(x: band.midX - bounds.width / 2 - bounds.minX,
+                               y: band.midY - bounds.height / 2 - bounds.minY + 6)
+    CTLineDraw(line, ctx)
+}
+
+let out = args.first { $0 != "--dev" }
+    ?? "Resources/Assets.xcassets/\(dev ? "AppIcon-Dev" : "AppIcon").appiconset"
 try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
 
 var images: [String] = []

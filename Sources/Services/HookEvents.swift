@@ -6,16 +6,14 @@ import Foundation
 /// registered event; the script writes the hook JSON plus the terminal id into `events/` (temp file, then rename).
 /// `HookEventWatcher` picks the files up in order, hands them to `AgentMonitoring`, and deletes them.
 enum HookPaths {
-    static var supportDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("AgentTiles", isDirectory: true)
-    }
+    static var supportDirectory: URL { AppPaths.supportDirectory }
     static var hooksDirectory: URL { supportDirectory.appendingPathComponent("hooks", isDirectory: true) }
     static var eventsDirectory: URL { supportDirectory.appendingPathComponent("events", isDirectory: true) }
     static var scriptURL: URL { hooksDirectory.appendingPathComponent("agent-tiles-hook") }
 
-    /// Marker used to recognise our entries in `~/.claude/settings.json`.
-    static let marker = "AgentTiles/hooks/agent-tiles-hook"
+    /// Marker used to recognise this build's entries in `~/.claude/settings.json`. The Dev build's
+    /// (`AgentTiles-Dev/hooks/…`) doesn't contain the installed app's, so each manages only its own.
+    static var marker: String { AppPaths.folderName + "/hooks/agent-tiles-hook" }
 
     /// Shell command registered in settings.json. Quoted because the path contains a space; `|| true` keeps
     /// Claude unaffected if the app (and script) is removed.
@@ -24,13 +22,17 @@ enum HookPaths {
     }
 
     /// The hook script. Never prints to stdout, never blocks for long, always exits 0.
-    static let script = #"""
+    /// Both the installed app's and the Dev build's scripts run for every hook; each one only forwards events
+    /// from terminals its own app started (`AGENT_TILES_APP`; terminals started before it existed count as
+    /// the installed app's).
+    static var script: String { #"""
     #!/bin/sh
     # Agent Tiles hook: forwards Claude Code hook events to the Agent Tiles app.
     # Installed by Agent Tiles. Safe to delete; remove the entries from ~/.claude/settings.json too.
     exec >/dev/null 2>&1
     [ -n "${AGENT_TILES_TERMINAL_ID-}" ] || exit 0
-    dir="$HOME/Library/Application Support/AgentTiles/events"
+    [ "${AGENT_TILES_APP:-AgentTiles}" = "\#(AppPaths.folderName)" ] || exit 0
+    dir="$HOME/Library/Application Support/\#(AppPaths.folderName)/events"
     mkdir -p "$dir" || exit 0
     name="$(date +%s)-$$-${RANDOM:-0}$(od -An -N4 -tu4 /dev/urandom 2>/dev/null | tr -d ' \n')"
     tmp="$dir/.tmp-$name"
@@ -40,7 +42,7 @@ enum HookPaths {
     } > "$tmp" || { rm -f "$tmp"; exit 0; }
     mv -f "$tmp" "$dir/$name.event" || rm -f "$tmp"
     exit 0
-    """#
+    """# }
 
     /// Write (or refresh) the hook script and make it executable.
     static func writeScript() {
