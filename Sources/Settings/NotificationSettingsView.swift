@@ -18,16 +18,10 @@ struct NotificationSettingsView: View {
                 card {
                     row("An agent needs you", "A permission prompt or a question waiting on your answer. "
                         + "Approval notifications have Allow and Deny buttons.",
-                        dot: Theme.attention, isOn: $settings.needsYou)
-                    divider
-                    soundRow(isOn: $settings.needsYouSound)
-                        .disabled(!settings.needsYou)
+                        dot: Theme.attention, isOn: $settings.needsYou, sound: $settings.needsYouSound)
                     divider
                     row("An agent completes", "Claude finished its turn.",
-                        dot: Theme.done, isOn: $settings.completed)
-                    divider
-                    soundRow(isOn: $settings.completedSound)
-                        .disabled(!settings.completed)
+                        dot: Theme.done, isOn: $settings.completed, sound: $settings.completedSound)
                 }
 
                 SectionLabel(title: "Options")
@@ -143,59 +137,61 @@ struct NotificationSettingsView: View {
 
     private var divider: some View { Theme.line.frame(height: 1).padding(.leading, 12) }
 
-    private func row(_ title: String, _ detail: String?, dot: Color? = nil, isOn: Binding<Bool>) -> some View {
-        SettingsSwitchRow(title: title, detail: detail, dot: dot, icon: nil, isOn: isOn)
-    }
-
-    /// "Play a sound" under an event, with a speaker icon that follows the switch.
-    private func soundRow(isOn: Binding<Bool>) -> some View {
-        SettingsSwitchRow(title: "Play a sound", detail: nil, dot: nil,
-                          icon: isOn.wrappedValue ? "speaker.wave.2.fill" : "speaker.slash", isOn: isOn)
+    private func row(_ title: String, _ detail: String?, dot: Color? = nil, isOn: Binding<Bool>,
+                     sound: Binding<Bool>? = nil) -> some View {
+        SettingsSwitchRow(title: title, detail: detail, dot: dot, isOn: isOn, sound: sound)
     }
 }
 
-/// A settings row with a title, optional detail and a themed switch. The whole row toggles.
+/// A settings row with a title, optional detail and a themed switch. Clicking the row toggles it.
+/// With `sound`, a speaker button beside the switch turns that event's sound on or off.
 private struct SettingsSwitchRow: View {
     let title: String
     let detail: String?
     let dot: Color?
-    /// SF Symbol shown in the leading slot, for sub-rows such as "Play a sound".
-    let icon: String?
     @Binding var isOn: Bool
+    var sound: Binding<Bool>?
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        Button { isOn.toggle() } label: {
-            HStack(spacing: 10) {
-                if let dot {
-                    Circle().fill(dot).frame(width: 7, height: 7)
-                } else if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(isOn ? Theme.accent : Theme.muted)
-                        .frame(width: 16)
-                        .padding(.leading, 10)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 12.5)).foregroundStyle(Theme.fg)
-                    if let detail {
-                        Text(detail).font(.system(size: 11)).foregroundStyle(Theme.faint)
-                            .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 10) {
+            Button { isOn.toggle() } label: {
+                HStack(spacing: 10) {
+                    if let dot { Circle().fill(dot).frame(width: 7, height: 7) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.system(size: 12.5)).foregroundStyle(Theme.fg)
+                        if let detail {
+                            Text(detail).font(.system(size: 11)).foregroundStyle(Theme.faint)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
+                    Spacer(minLength: 8)
                 }
-                Spacer(minLength: 8)
-                ThemedSwitch(isOn: isOn)
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .frame(minHeight: 40)
-            .opacity(isEnabled ? 1 : 0.45)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(isOn ? "On" : "Off")
+            .accessibilityAddTraits(.isToggle)
+
+            if let sound {
+                let on = sound.wrappedValue
+                SidebarIconButton(systemImage: on ? "speaker.wave.2.fill" : "speaker.slash",
+                                  help: on ? "Sound on — click to mute" : "Sound off — click to play a sound",
+                                  size: 26, isOn: on && isOn) { sound.wrappedValue.toggle() }
+                    .disabled(!isOn)
+                    .opacity(isOn ? 1 : 0.4)
+            }
+
+            Button { isOn.toggle() } label: { ThemedSwitch(isOn: isOn) }
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(isOn ? "On" : "Off")
-        .accessibilityAddTraits(.isToggle)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(minHeight: 40)
+        .opacity(isEnabled ? 1 : 0.45)
     }
 }
 
