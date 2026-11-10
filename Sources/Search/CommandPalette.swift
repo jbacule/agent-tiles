@@ -234,6 +234,9 @@ struct CommandPalette: View {
                                      trailing: "⌘T") { mode in store.newShell(in: project, mode: mode) })
             items.append(PaletteItem(id: "a:claude", icon: "plus.bubble", title: "New Claude session", subtitle: store.project(project)?.name ?? "",
                                      trailing: "") { mode in store.newClaude(in: project, mode: mode) })
+            items.append(PaletteItem(id: "a:claude-worktree", icon: "arrow.triangle.branch", title: "New Claude session in worktree",
+                                     subtitle: store.project(project)?.name ?? "",
+                                     trailing: "") { mode in store.newClaude(in: project, inWorktree: true, mode: mode) })
         }
         items.append(PaletteItem(id: "a:folder", icon: "folder.badge.plus", title: "Add folder…", subtitle: "", trailing: "") { _ in onAddFolder() })
         items.append(PaletteItem(id: "a:profile", icon: "person.crop.circle.badge.plus", title: "New profile…", subtitle: "", trailing: "") { _ in onNewProfile() })

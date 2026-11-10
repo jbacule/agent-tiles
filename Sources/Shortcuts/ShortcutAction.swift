@@ -15,7 +15,7 @@ enum ShortcutCategory: String, CaseIterable, Identifiable {
 /// Every app action that can have a keyboard shortcut. The raw value is the persisted key, so don't rename cases.
 enum ShortcutAction: String, CaseIterable, Identifiable {
     // Terminals
-    case newTerminalTab, newClaudeSession, splitRight, splitDown, addFolder, revealInFinder
+    case newTerminalTab, newClaudeSession, newClaudeWorktreeSession, splitRight, splitDown, addFolder, revealInFinder
     // Panes
     case toggleMaximize, nextPane, previousPane, movePaneToNewTab, clearTerminal, sendPaneToBackground, endTerminal
     // Tabs
@@ -37,7 +37,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
 
     var category: ShortcutCategory {
         switch self {
-        case .newTerminalTab, .newClaudeSession, .splitRight, .splitDown, .addFolder, .revealInFinder: .terminals
+        case .newTerminalTab, .newClaudeSession, .newClaudeWorktreeSession, .splitRight, .splitDown, .addFolder,
+             .revealInFinder: .terminals
         case .toggleMaximize, .nextPane, .previousPane, .movePaneToNewTab, .clearTerminal, .sendPaneToBackground,
              .endTerminal: .panes
         case .nextTab, .previousTab, .closeTab, .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .lastTab: .tabs
@@ -54,6 +55,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         switch self {
         case .newTerminalTab: return "New Terminal Tab"
         case .newClaudeSession: return "New Claude Session"
+        case .newClaudeWorktreeSession: return "New Claude Session in Worktree"
         case .splitRight: return "Split Right"
         case .splitDown: return "Split Down"
         case .addFolder: return "Add Folder…"
@@ -92,6 +94,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     var detail: String? {
         switch self {
         case .newClaudeSession: "Starts Claude in the active terminal's project"
+        case .newClaudeWorktreeSession: "Starts Claude in a new git worktree of the active terminal's project"
         case .closeTab: "Terminals keep running in the background"
         case .allow, .allowAlways, .deny: "Answers the active pane's permission prompt"
         case .clearTerminal: "Clears the screen and scrollback"
@@ -107,6 +110,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         switch self {
         case .newTerminalTab: return .cmd("t")
         case .newClaudeSession: return .cmd("t", shift: true)
+        case .newClaudeWorktreeSession: return .cmd("t", shift: true, option: true)
         case .splitRight: return .cmd("d")
         case .splitDown: return .cmd("d", shift: true)
         case .addFolder: return .cmd("o")

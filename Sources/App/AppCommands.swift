@@ -13,6 +13,9 @@ struct AppCommands: Commands {
             item(.newClaudeSession, enabled: projectForNew != nil) {
                 if let p = projectForNew { store.newClaude(in: p, mode: .newTab) }
             }
+            item(.newClaudeWorktreeSession, enabled: projectForNew != nil) {
+                if let p = projectForNew { store.newClaude(in: p, inWorktree: true, mode: .newTab) }
+            }
             Divider()
             item(.addFolder, enabled: context != nil) { context?.requestSheet("addFolder") }
             item(.newProfile, enabled: context != nil) { context?.requestSheet("newProfile") }

@@ -114,7 +114,7 @@ private struct ProjectRow: View {
             .button("New Claude Session", icon: "sparkle", shortcut: .newClaudeSession) {
                 store.newClaude(in: project.id, mode: .newTab)
             },
-            .button("New Claude Session in Worktree", icon: "arrow.triangle.branch") {
+            .button("New Claude Session in Worktree", icon: "arrow.triangle.branch", shortcut: .newClaudeWorktreeSession) {
                 store.newClaude(in: project.id, inWorktree: true, mode: .newTab)
             },
             .button("New Terminal", icon: "apple.terminal", shortcut: .newTerminalTab) {
