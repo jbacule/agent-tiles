@@ -8,6 +8,8 @@ protocol TerminalBackend: AnyObject {
     func start(_ terminal: TerminalSession)
     func send(_ text: String, to terminalID: UUID)
     func terminate(_ terminalID: UUID)
+    /// A profile's theme changed; recolor its terminals.
+    func themeDidChange(forProfile profileID: UUID)
 }
 
 /// Single source of truth shared by every window. Each window shows one profile (see `WindowContext`).
@@ -87,6 +89,7 @@ final class AppStore {
         guard let i = profiles.firstIndex(where: { $0.id == profileID }) else { return }
         profiles[i].themeID = theme.rawValue
         save()
+        backend?.themeDidChange(forProfile: profileID)
     }
 
     @discardableResult

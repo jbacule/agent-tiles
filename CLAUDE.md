@@ -7,7 +7,7 @@ Native macOS app (SwiftUI + AppKit, SwiftTerm). Build steps and folder layout ar
 Every surface uses the app's own dark-first look, never stock macOS chrome. Before adding UI, reuse what exists:
 
 - **Colors and type:** only `Theme` tokens (`Sources/Theme/Theme.swift`, plus `Theme.accentSoft` / `attentionSoft`). No hard-coded colors or system colors like `.secondary`.
-- **Themes:** each profile picks an `AppTheme` (Midnight, Graphite, Dusk, Ember). Tokens are `ThemeColor`s that resolve against `\.themePalette`, so type color properties as `ThemeColor` (not `Color`) and use `ThemeColor.clear` in ternaries. A view hosted outside the window (like a popup panel) must carry the palette over. AppKit views use `token.nsColor(in:dark:)`. New palettes go in `ThemePalette` and stay dark.
+- **Themes:** each profile picks an `AppTheme` (Midnight, Graphite, Dusk, Ember). Tokens are `ThemeColor`s that resolve against `\.themePalette`, so type color properties as `ThemeColor` (not `Color`) and use `ThemeColor.clear` in ternaries. A view hosted outside the window (like a popup panel) must carry the palette over. AppKit views use `token.nsColor(in:dark:)`. Terminals take their own profile's theme from `PTYBackend`, not the hosting window's. New palettes go in `ThemePalette` and stay dark.
 - **Menus and dropdowns:** never `Menu`, `.contextMenu`, `Picker(.menu)`, `NSMenu` or `.popover`. Use `Sources/Theme/ThemedPopup.swift`:
   - `ThemedMenu(items:) { EllipsisMenuLabel() }` for `…` and other button menus.
   - `.themedContextMenu { [...] }` for right-click (and ⌃-click) menus.

@@ -130,7 +130,7 @@ final class AgentTerminalView: LocalProcessTerminalView {
         applyTheme()
     }
 
-    /// The theme of the profile this terminal belongs to; set by the pane hosting it.
+    /// The theme of the profile this terminal belongs to; set by `PTYBackend`.
     var palette: ThemePalette = .midnight {
         didSet { if palette != oldValue { applyTheme() } }
     }

@@ -39,6 +39,19 @@ final class PTYBackend: NSObject, TerminalBackend {
         return views[terminalID]
     }
 
+    /// A terminal takes its profile's theme, never the theme of the window hosting it: while a window
+    /// switches profiles, the old profile's panes briefly see the new profile's theme.
+    func palette(for terminalID: UUID) -> ThemePalette {
+        guard let store, let terminal = store.terminals[terminalID] else { return .midnight }
+        return store.profile(terminal.profileID)?.theme.palette ?? .midnight
+    }
+
+    func themeDidChange(forProfile profileID: UUID) {
+        for (id, view) in views where store?.terminals[id]?.profileID == profileID {
+            view.palette = palette(for: id)
+        }
+    }
+
     // MARK: TerminalBackend
 
     func start(_ terminal: TerminalSession) {
@@ -51,6 +64,7 @@ final class PTYBackend: NSObject, TerminalBackend {
             DispatchQueue.main.async { self?.store?.activateTerminalIfNeeded(id) }
         }
         views[terminal.id] = view
+        view.palette = palette(for: terminal.id)
 
         let claudeDir = store.map { $0.claudeDirectory(forProfile: terminal.profileID) } ?? ClaudeAccounts.commandDirectory
         let env = Self.environment(for: terminal.id, claudeDirectory: claudeDir)

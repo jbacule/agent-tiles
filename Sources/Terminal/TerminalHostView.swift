@@ -13,9 +13,7 @@ struct TerminalHostView: NSViewRepresentable {
     }
 
     func updateNSView(_ container: TerminalContainerView, context: Context) {
-        let view = TerminalLayer.backend?.view(for: terminalID)
-        view?.palette = context.environment.themePalette
-        container.host(view)
+        container.host(TerminalLayer.backend?.view(for: terminalID))
         container.setActive(isActive)
     }
 
