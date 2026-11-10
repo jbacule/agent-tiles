@@ -126,7 +126,8 @@ final class AppStore {
             return
         }
         let t = TerminalSession(profileID: project.profileID, projectID: project.id, claudeSessionID: session.id,
-                                title: session.title, state: .idle, workingDirectory: project.path,
+                                title: session.title, state: .idle,
+                                workingDirectory: session.workingDirectory(in: project),
                                 launchCommand: ["claude", "--resume", session.id])
         launch(t, mode: mode, tabTitle: project.name)
     }
@@ -139,14 +140,25 @@ final class AppStore {
         launch(t, mode: mode, tabTitle: project.name)
     }
 
-    /// Start a fresh Claude session in a project (optionally with a prompt).
-    func newClaude(in projectID: UUID, prompt: String? = nil, mode: OpenMode) {
+    /// Start a fresh Claude session in a project (optionally with a prompt). With `inWorktree`, Claude creates a
+    /// git worktree under `.claude/worktrees/` on its own branch and asks whether to keep it when it exits.
+    func newClaude(in projectID: UUID, prompt: String? = nil, inWorktree: Bool = false, mode: OpenMode) {
         guard let project = project(projectID) else { return }
         var cmd = ["claude"]
+        // `--worktree` takes an optional name, so a prompt after it would be read as the name: Claude picks
+        // the name unless there is a prompt to follow.
+        if inWorktree {
+            cmd.append("--worktree")
+            if let prompt, !prompt.isEmpty { cmd.append(Self.worktreeName()) }
+        }
         if let prompt, !prompt.isEmpty { cmd.append(prompt) }
         let t = TerminalSession(profileID: project.profileID, projectID: projectID, title: prompt ?? "New session",
                                 state: prompt == nil ? .idle : .working, workingDirectory: project.path, launchCommand: cmd)
         launch(t, mode: mode, tabTitle: project.name)
+    }
+
+    private static func worktreeName() -> String {
+        "session-" + UUID().uuidString.prefix(6).lowercased()
     }
 
     private func launch(_ t: TerminalSession, mode: OpenMode, tabTitle: String) {

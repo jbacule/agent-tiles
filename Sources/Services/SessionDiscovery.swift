@@ -85,15 +85,36 @@ final class SessionDiscoveryController {
 
         let path = project.path
         let directory = store.claudeSessionsDirectory(for: project)
+        let worktreesPath = project.worktreesPath
         Task { [weak self] in
-            async let scanned = SessionScanner.shared.scan(directory: directory)
+            // Sessions started with `claude --worktree` are saved under the worktree's own path.
+            let worktrees = await Task.detached(priority: .utility) { Self.worktrees(in: worktreesPath) }.value
+            let accountProjects = directory.deletingLastPathComponent()
+            async let scannedMain = SessionScanner.shared.scan(directory: directory)
             let branch = await Task.detached(priority: .utility) { GitBranchReader.currentBranch(at: path) }.value
-            let sessions = await scanned
+            var sessions = await scannedMain.map { ($0, nil as String?) }
+            for worktree in worktrees {
+                let folder = accountProjects.appendingPathComponent(Project.encodedClaudePath(worktree))
+                sessions += await SessionScanner.shared.scan(directory: folder).map { ($0, worktree) }
+            }
             self?.apply(sessions, branch: branch, to: projectID, scannedPath: path)
         }
     }
 
-    private func apply(_ scanned: [ScannedSession], branch: String?, to projectID: UUID, scannedPath: String) {
+    /// Worktree folders that still exist under `<project>/.claude/worktrees/`. A removed worktree's sessions
+    /// can't be resumed, so they aren't listed.
+    nonisolated private static func worktrees(in folder: String) -> [String] {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: folder) else { return [] }
+        return names.sorted().compactMap { name in
+            let full = (folder as NSString).appendingPathComponent(name)
+            var isDir: ObjCBool = false
+            guard !name.hasPrefix("."), fm.fileExists(atPath: full, isDirectory: &isDir), isDir.boolValue else { return nil }
+            return full
+        }
+    }
+
+    private func apply(_ scanned: [(ScannedSession, String?)], branch: String?, to projectID: UUID, scannedPath: String) {
         inFlight.remove(projectID)
         defer {
             if rescanAgain.remove(projectID) != nil { rescan(projectID) }
@@ -105,9 +126,9 @@ final class SessionDiscoveryController {
             store.projects[index].gitBranch = branch
         }
 
-        let fresh = scanned.map {
-            ClaudeSession(id: $0.id, projectID: projectID, title: $0.title,
-                          lastActivity: $0.lastActivity, gitBranch: $0.gitBranch, isAutomated: $0.isAutomated)
+        let fresh = scanned.map { s, worktree in
+            ClaudeSession(id: s.id, projectID: projectID, title: s.title, lastActivity: s.lastActivity,
+                          gitBranch: s.gitBranch, isAutomated: s.isAutomated, worktreePath: worktree)
         }
         let existing = store.sessions.filter { $0.projectID == projectID }
         if Set(existing) != Set(fresh) {
@@ -178,7 +199,9 @@ final class SessionDiscoveryController {
         let folders = pendingFolders
         pendingAll = false
         pendingFolders = []
-        for project in store.projects where all || folders.contains(Project.encodedClaudePath(project.path)) {
+        for project in store.projects where all || folders.contains(where: {
+            $0 == Project.encodedClaudePath(project.path) || $0.hasPrefix(project.worktreeTranscriptPrefix)
+        }) {
             rescan(project.id)
         }
     }

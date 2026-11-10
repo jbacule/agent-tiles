@@ -44,6 +44,12 @@ struct Project: Identifiable, Codable, Hashable {
     func claudeSessionsDirectory(in accountDirectory: URL) -> URL {
         accountDirectory.appendingPathComponent("projects").appendingPathComponent(Project.encodedClaudePath(path))
     }
+
+    /// Where `claude --worktree` creates this project's worktrees.
+    var worktreesPath: String { (path as NSString).appendingPathComponent(".claude/worktrees") }
+
+    /// Transcript folders of this project's worktrees start with this (`<encoded path>--claude-worktrees-<name>`).
+    var worktreeTranscriptPrefix: String { Project.encodedClaudePath(worktreesPath) + "-" }
 }
 
 /// A Claude Code session detected from a `<sessionId>.jsonl` transcript.
@@ -56,6 +62,11 @@ struct ClaudeSession: Identifiable, Hashable {
     var gitBranch: String?
     /// A headless run (scheduled task, `claude -p`, SDK) — grouped separately in the sidebar.
     var isAutomated = false
+    /// The git worktree (under `.claude/worktrees/`) the session runs in; nil for the project folder itself.
+    var worktreePath: String?
+
+    /// Folder to resume the session in: `claude --resume` only finds sessions saved for its current folder.
+    func workingDirectory(in project: Project) -> String { worktreePath ?? project.path }
 }
 
 // MARK: - Agent state
@@ -118,7 +129,9 @@ final class TerminalSession: Identifiable {
     /// When the current (or last) turn started and ended, for "working 2m" / "took 10s".
     var turnStartedAt: Date?
     var turnEndedAt: Date?
-    let workingDirectory: String
+    /// Folder the PTY starts in. Follows Claude into a worktree it creates (`claude --worktree`), so a restored
+    /// terminal resumes the session from the folder it was saved for.
+    var workingDirectory: String
     /// Executable + arguments started in the PTY (through the login shell).
     let launchCommand: [String]?
 

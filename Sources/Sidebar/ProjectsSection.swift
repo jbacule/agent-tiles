@@ -108,6 +108,21 @@ private struct ProjectRow: View {
         [project.displayPath, project.gitBranch].compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// "New …" rows, shared by the header's + menu and its right-click menu.
+    private var newItems: [ThemedMenuItem] {
+        [
+            .button("New Claude Session", icon: "sparkle", shortcut: .newClaudeSession) {
+                store.newClaude(in: project.id, mode: .newTab)
+            },
+            .button("New Claude Session in Worktree", icon: "arrow.triangle.branch") {
+                store.newClaude(in: project.id, inWorktree: true, mode: .newTab)
+            },
+            .button("New Terminal", icon: "apple.terminal", shortcut: .newTerminalTab) {
+                store.newShell(in: project.id, mode: .newTab)
+            },
+        ]
+    }
+
     private func header(count: Int) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "chevron.down")
@@ -120,8 +135,8 @@ private struct ProjectRow: View {
                 .foregroundStyle(Theme.fg)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            SidebarIconButton(systemImage: "plus", help: "New terminal in \(project.name)", hoverFill: Theme.panel) {
-                store.newShell(in: project.id, mode: .newTab)
+            ThemedMenu(alignment: .leading, items: { newItems }) {
+                PlusMenuLabel(help: "New session in \(project.name)")
             }
             .opacity(hovering ? 1 : 0)
             .allowsHitTesting(hovering)
@@ -139,13 +154,7 @@ private struct ProjectRow: View {
             withAnimation(.easeOut(duration: 0.15)) { store.toggleExpanded(project.id) }
         }
         .themedContextMenu {
-            [
-                .button("New Claude Session", icon: "sparkle", shortcut: .newClaudeSession) {
-                    store.newClaude(in: project.id, mode: .newTab)
-                },
-                .button("New Terminal", icon: "apple.terminal", shortcut: .newTerminalTab) {
-                    store.newShell(in: project.id, mode: .newTab)
-                },
+            newItems + [
                 .divider,
                 .button("Reveal in Finder", icon: "folder", shortcut: .revealInFinder) {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
@@ -160,6 +169,24 @@ private struct ProjectRow: View {
         .accessibilityLabel("\(project.name), \(count) sessions")
         .accessibilityValue(project.isExpanded ? "expanded" : "collapsed")
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// The project header's + button, styled like `SidebarIconButton`; it opens the "New …" menu.
+private struct PlusMenuLabel: View {
+    let help: String
+    @State private var hovering = false
+
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(hovering ? Theme.fg : Theme.muted)
+            .frame(width: 22, height: 22)
+            .background(RoundedRectangle(cornerRadius: 5).fill(hovering ? Theme.panel : ThemeColor.clear))
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .help(help)
+            .accessibilityLabel(help)
     }
 }
 
@@ -255,6 +282,13 @@ struct SessionRow: View {
                 .truncationMode(.tail)
             if let detail {
                 Text(detail).font(.system(size: 11)).foregroundStyle(Theme.faint).lineLimit(1)
+            }
+            if let worktree = session.worktreePath {
+                Image(systemName: "arrow.triangle.branch")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Theme.faint)
+                    .help("Worktree: \(URL(fileURLWithPath: worktree).lastPathComponent)")
+                    .accessibilityLabel("In worktree")
             }
             Spacer(minLength: 4)
             if hovering {

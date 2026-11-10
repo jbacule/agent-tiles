@@ -173,6 +173,11 @@ enum AgentMonitoring {
                     terminal.title = known.flatMap { $0 == "Untitled session" ? nil : $0 } ?? "Claude"
                 }
             }
+            // `claude --worktree` moves into a new worktree: follow it, so a restored pane resumes from there.
+            if let cwd = event.string("cwd"), !cwd.isEmpty, cwd != terminal.workingDirectory,
+               let project = store.project(terminal.projectID), cwd.hasPrefix(project.worktreesPath + "/") {
+                terminal.workingDirectory = cwd
+            }
             // `claude` typed into a plain shell: the pane becomes an agent.
             if terminal.state == .shell { promoteShell(terminal) }
             // Auto-compaction happens mid-turn; don't reset state for it.
