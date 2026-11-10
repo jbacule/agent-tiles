@@ -13,6 +13,7 @@ enum TerminalLayer {
         let scroll = TerminalScrollMonitor()
         scroll.start()
         Self.scrollMonitor = scroll
+        TerminalFontSize.installKeyMonitor()
     }
 
     @MainActor private static var scrollMonitor: TerminalScrollMonitor?
@@ -50,6 +51,11 @@ final class PTYBackend: NSObject, TerminalBackend {
         for (id, view) in views where store?.terminals[id]?.profileID == profileID {
             view.palette = palette(for: id)
         }
+    }
+
+    func fontSizeDidChange() {
+        let font = TerminalFontSize.font
+        for view in views.values { view.font = font }
     }
 
     // MARK: TerminalBackend

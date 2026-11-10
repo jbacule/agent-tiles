@@ -40,6 +40,7 @@ Every action in the menus has a shortcut you can change in **Settings ▸ Shortc
 | Allow / allow always / deny (active pane) | ⌥⌘1 / ⌥⌘2 / ⌥⌘3 |
 | Search | ⌘P |
 | Clear terminal (screen and scrollback) | ⌘K |
+| Bigger / smaller / actual size terminal text (all terminals) | ⌘+ (or ⌘=) / ⌘− / ⌘0 |
 | Toggle sidebar / agents panel | ⌃⌘S / ⌃⌘I |
 | Switch to profile 1–9 | ⌃1–⌃9 |
 | Next / previous profile | ⌃⌘] / ⌃⌘[ |

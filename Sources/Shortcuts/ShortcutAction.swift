@@ -24,7 +24,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     // Agents
     case jumpToWaitingAgent, allow, allowAlways, deny
     // View
-    case search, toggleSidebar, toggleInspector, toggleAllProfilesAgents
+    case search, toggleSidebar, toggleInspector, toggleAllProfilesAgents, zoomIn, zoomOut, actualSize
     // Profiles
     case nextProfile, previousProfile, newProfile, profileSettings
     case profile1, profile2, profile3, profile4, profile5, profile6, profile7, profile8, profile9
@@ -42,7 +42,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
              .endTerminal: .panes
         case .nextTab, .previousTab, .closeTab, .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .lastTab: .tabs
         case .jumpToWaitingAgent, .allow, .allowAlways, .deny: .agents
-        case .search, .toggleSidebar, .toggleInspector, .toggleAllProfilesAgents: .view
+        case .search, .toggleSidebar, .toggleInspector, .toggleAllProfilesAgents, .zoomIn, .zoomOut, .actualSize: .view
         default: .profiles
         }
     }
@@ -77,6 +77,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .toggleSidebar: return "Toggle Sidebar"
         case .toggleInspector: return "Toggle Agents Panel"
         case .toggleAllProfilesAgents: return "Show Agents From All Profiles"
+        case .zoomIn: return "Bigger Text"
+        case .zoomOut: return "Smaller Text"
+        case .actualSize: return "Actual Text Size"
         case .nextProfile: return "Next Profile"
         case .previousProfile: return "Previous Profile"
         case .newProfile: return "New Profile…"
@@ -93,6 +96,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .allow, .allowAlways, .deny: "Answers the active pane's permission prompt"
         case .clearTerminal: "Clears the screen and scrollback"
         case .jumpToWaitingAgent: "Across all profiles"
+        case .zoomIn, .zoomOut, .actualSize: "Text size in every terminal"
         default: nil
         }
     }
@@ -126,6 +130,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .toggleSidebar: return KeyBinding(key: "s", command: true, control: true)
         case .toggleInspector: return KeyBinding(key: "i", command: true, control: true)
         case .toggleAllProfilesAgents: return nil
+        case .zoomIn: return .cmd("=")
+        case .zoomOut: return .cmd("-")
+        case .actualSize: return .cmd("0")
         case .nextProfile: return KeyBinding(key: "]", command: true, control: true)
         case .previousProfile: return KeyBinding(key: "[", command: true, control: true)
         case .newProfile: return .cmd("n", shift: true)

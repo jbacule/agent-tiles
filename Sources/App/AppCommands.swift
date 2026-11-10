@@ -81,6 +81,10 @@ struct AppCommands: Commands {
                 .keyboardShortcut(shortcuts.shortcut(for: .toggleAllProfilesAgents))
                 .disabled(context == nil)
             Divider()
+            item(.zoomIn) { TerminalFontSize.increase() }
+            item(.zoomOut) { TerminalFontSize.decrease() }
+            item(.actualSize) { TerminalFontSize.reset() }
+            Divider()
         }
 
         CommandMenu("Profiles") {

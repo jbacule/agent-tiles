@@ -18,7 +18,7 @@ final class AgentTerminalView: LocalProcessTerminalView {
         self.terminalID = terminalID
         // A reasonable size before the view is hosted in a pane (background start).
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 480))
-        font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        font = TerminalFontSize.font
         optionAsMetaKey = true
         applyTheme()
         // SwiftTerm always shows a legacy scroller and reserves its width; hide it (the wheel and trackpad
