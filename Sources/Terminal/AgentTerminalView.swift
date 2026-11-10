@@ -83,6 +83,8 @@ final class AgentTerminalView: LocalProcessTerminalView {
             send([0x01])  // ⌘← start of line (^A)
         case (124, .command):
             send([0x05])  // ⌘→ end of line (^E)
+        case (51, .command):
+            send([0x15])  // ⌘⌫ delete the line (^U)
         default:
             super.interpretKeyEvents(eventArray)
         }
