@@ -10,6 +10,10 @@ Design reference: `docs/design/mockup.html` (open in a browser).
 - **Automated runs:** headless sessions (scheduled tasks, `claude -p`, SDK scripts) are grouped under a collapsed **Automated runs** row per project. They're detected by the transcript's `entrypoint` (`sdk-cli`, `sdk-py`), not by prompt text.
 - **Status bar:** terminal, working, background and awaiting-approval counts cover only the window's profile. Usage meters show that profile's Claude account.
 
+## Notifications
+
+macOS notifications fire when an agent **needs you** (permission prompt or question) or **completes** a turn, for agents you can't see: while you're in another app, or in a background tab, another profile or the background list. Approval notifications have **Allow** and **Deny** buttons; clicking one opens its terminal. "Completed" shows the turn's duration and Claude's reply. A notification is removed once the agent is answered, seen or busy again. Choose events, sounds, details and the Dock badge in **Settings ▸ Notifications**.
+
 ## Rearranging tabs and panes
 
 - **Tabs:** drag a tab left or right of another tab to reorder it. To merge it into another tab as a split, hold it over that tab until it opens, then drop it on a pane's edge.

@@ -5,11 +5,13 @@ import SwiftUI
 struct SettingsView: View {
     enum Section: String, CaseIterable, Identifiable {
         case shortcuts = "Shortcuts"
+        case notifications = "Notifications"
         case about = "About"
         var id: String { rawValue }
         var icon: String {
             switch self {
             case .shortcuts: "keyboard"
+            case .notifications: "bell"
             case .about: "info.circle"
             }
         }
@@ -54,6 +56,7 @@ struct SettingsView: View {
 
                 switch section {
                 case .shortcuts: ShortcutSettingsView()
+                case .notifications: NotificationSettingsView()
                 case .about: AboutSettingsView()
                 }
             }

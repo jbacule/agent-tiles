@@ -11,7 +11,8 @@ enum AgentMonitoring {
     // Strong references for the app's lifetime.
     private static var watcher: HookEventWatcher?
     private static var heuristics: AgentOutputHeuristics?
-    private static var notifier: NotificationPoster?
+    /// Agent notifications; Settings uses it for the test notification and the Dock badge.
+    static private(set) var notifier: NotificationPoster?
     private static var ticker: Timer?
     private static weak var store: AppStore?
 
