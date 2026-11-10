@@ -17,7 +17,11 @@ struct SettingsView: View {
         }
     }
 
-    @AppStorage("settings.section") private var section: Section = .shortcuts
+    /// Plain `@State`, saved to UserDefaults on change: with `@AppStorage` the section list's rows (read inside
+    /// `ForEach`) kept the old selection while the page switched.
+    @State private var section: Section =
+        UserDefaults.standard.string(forKey: Self.sectionKey).flatMap(Section.init(rawValue:)) ?? .shortcuts
+    private static let sectionKey = "settings.section"
 
     var body: some View {
         HStack(spacing: 0) {
@@ -64,6 +68,7 @@ struct SettingsView: View {
             .background(Theme.bg)
         }
         .ignoresSafeArea()
+        .onChange(of: section) { _, new in UserDefaults.standard.set(new.rawValue, forKey: Self.sectionKey) }
         .frame(width: 780, height: 600)
         .background(WindowChromeConfigurator(isMovable: true))
     }
