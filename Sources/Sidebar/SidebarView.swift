@@ -15,6 +15,9 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             // Traffic-light strip (the title bar is hidden), with Settings and the sidebar toggle on the right.
             HStack(spacing: 2) {
+                if AppPaths.isDev {
+                    DevBuildBadge().padding(.leading, 78)   // clear of the traffic lights
+                }
                 Spacer()
                 SettingsButton()
                 SidebarToggleButton()
@@ -62,5 +65,22 @@ struct SidebarView: View {
         guard let request else { return }
         sheet = SidebarSheet(rawValue: request)
         context.requestedSheet = nil
+    }
+}
+
+/// Marks the Debug build ("Agent Tiles Dev") so it isn't mistaken for the installed app.
+private struct DevBuildBadge: View {
+    var body: some View {
+        Text("DEV")
+            .font(.system(size: 10, weight: .bold, design: .monospaced))
+            .tracking(1)
+            .foregroundStyle(Theme.attention)
+            .padding(.horizontal, 6)
+            .frame(height: 18)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Theme.attentionSoft))
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.attention.opacity(0.35), lineWidth: 1))
+            .help("Agent Tiles Dev: Debug build of this working tree, with its own data in "
+                  + "~/Library/Application Support/\(AppPaths.folderName)")
+            .accessibilityLabel("Development build")
     }
 }
