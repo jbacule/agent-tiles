@@ -148,11 +148,19 @@ private struct PopupAnchor: NSViewRepresentable {
                 forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.dismiss() }
                 })
-            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard event.keyCode == 53, event.window === self?.panel else { return event }   // Esc
-                self?.dismiss()
-                return nil
-            }
+            // Esc closes. So does any click outside the popup: a right-click doesn't take focus from the
+            // panel, so without this a second right-click menu would open on top of the first.
+            keyMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+                    guard let self, let panel = self.panel else { return event }
+                    if event.type == .keyDown {
+                        guard event.keyCode == 53, event.window === panel else { return event }
+                        self.dismiss()
+                        return nil
+                    }
+                    if event.window !== panel { self.dismiss() }
+                    return event
+                }
         }
 
         private func dismiss() {
