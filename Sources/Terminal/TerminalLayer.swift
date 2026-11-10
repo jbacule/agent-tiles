@@ -73,6 +73,7 @@ final class PTYBackend: NSObject, TerminalBackend {
         view.startProcess(executable: shell, args: args,
                           environment: env.map { "\($0.key)=\($0.value)" },
                           execName: "-" + shellName, currentDirectory: cwd)
+        view.watchExit()
     }
 
     func send(_ text: String, to terminalID: UUID) {

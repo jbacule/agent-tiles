@@ -32,6 +32,40 @@ final class AgentTerminalView: LocalProcessTerminalView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    // MARK: Exit
+
+    /// Our own watch on the shell's exit. SwiftTerm cancels its exit monitor when the PTY reads EOF first
+    /// and then never reports the exit, so a shell that quits (`exit`) left a zombie and an open pane.
+    private var exitMonitor: DispatchSourceProcess?
+    private var exitReported = false
+
+    /// Call right after `startProcess`.
+    func watchExit() {
+        let pid = process.shellPid
+        guard pid > 0, exitMonitor == nil else { return }
+        let monitor = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+        monitor.setEventHandler { [weak self] in self?.childExited(pid) }
+        exitMonitor = monitor
+        monitor.activate()
+    }
+
+    private func childExited(_ pid: pid_t) {
+        exitMonitor?.cancel()
+        exitMonitor = nil
+        var status: Int32 = 0
+        let reaped = waitpid(pid, &status, WNOHANG) == pid
+        processTerminated(process, exitCode: reaped ? status : nil)
+    }
+
+    /// Reports the exit once, whether SwiftTerm or our monitor sees it first.
+    override func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
+        guard !exitReported else { return }
+        exitReported = true
+        exitMonitor?.cancel()
+        exitMonitor = nil
+        super.processTerminated(source, exitCode: exitCode)
+    }
+
     // MARK: Output
 
     override func dataReceived(slice: ArraySlice<UInt8>) {
