@@ -66,6 +66,28 @@ final class AgentTerminalView: LocalProcessTerminalView {
         super.processTerminated(source, exitCode: exitCode)
     }
 
+    // MARK: Keys
+
+    /// macOS-style line editing, as in Terminal and iTerm. SwiftTerm's `keyDown` can't be overridden, but it
+    /// hands these keys to `interpretKeyEvents`. App shortcuts bound in the menu bar still win, since menu key
+    /// equivalents run before `keyDown`.
+    override func interpretKeyEvents(_ eventArray: [NSEvent]) {
+        guard eventArray.count == 1, let event = eventArray.first else { return super.interpretKeyEvents(eventArray) }
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        switch (event.keyCode, flags) {
+        case (36, .shift), (76, .shift):
+            // ⇧↩ inserts a newline: ESC+CR is what Claude Code reads as a soft newline, and zsh's line
+            // editor inserts a literal newline for it.
+            send([0x1B, 0x0D])
+        case (123, .command):
+            send([0x01])  // ⌘← start of line (^A)
+        case (124, .command):
+            send([0x05])  // ⌘→ end of line (^E)
+        default:
+            super.interpretKeyEvents(eventArray)
+        }
+    }
+
     // MARK: Output
 
     override func dataReceived(slice: ArraySlice<UInt8>) {
