@@ -358,10 +358,14 @@ struct SessionRow: View {
         .accessibilityAddTraits(.isButton)
     }
 
-    /// "Remove Worktree…" for a session in a worktree: destructive, so last, after a divider.
+    /// Worktree actions for a session in a worktree. "Remove Worktree…" is destructive, so last, after a divider.
     private var worktreeItems: [ThemedMenuItem] {
         guard let path = session.worktreePath else { return [] }
         return [
+            .divider,
+            .button("Reveal Worktree in Finder", icon: "folder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            },
             .divider,
             .button("Remove Worktree…", icon: "trash", destructive: true) {
                 Task { removal = await store.prepareWorktreeRemoval(path, projectID: session.projectID) }
