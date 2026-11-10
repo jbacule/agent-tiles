@@ -15,9 +15,16 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             // Traffic-light strip (the title bar is hidden), with Settings and the sidebar toggle on the right.
             HStack(spacing: 2) {
-                if AppPaths.isDev {
-                    DevBuildBadge().padding(.leading, 78)   // clear of the traffic lights
+                HStack(spacing: 7) {
+                    // The running app's icon (the Dev build has its own).
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 20, height: 20)
+                        .accessibilityHidden(true)
+                    if AppPaths.isDev { DevBuildBadge() }
                 }
+                .padding(.leading, 78)   // clear of the traffic lights
                 Spacer()
                 SettingsButton()
                 SidebarToggleButton()
