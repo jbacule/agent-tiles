@@ -17,7 +17,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     // Terminals
     case newTerminalTab, newClaudeSession, splitRight, splitDown, addFolder, revealInFinder
     // Panes
-    case toggleMaximize, nextPane, previousPane, movePaneToNewTab, sendPaneToBackground, endTerminal
+    case toggleMaximize, nextPane, previousPane, movePaneToNewTab, clearTerminal, sendPaneToBackground, endTerminal
     // Tabs
     case nextTab, previousTab, closeTab
     case tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, lastTab
@@ -38,7 +38,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     var category: ShortcutCategory {
         switch self {
         case .newTerminalTab, .newClaudeSession, .splitRight, .splitDown, .addFolder, .revealInFinder: .terminals
-        case .toggleMaximize, .nextPane, .previousPane, .movePaneToNewTab, .sendPaneToBackground, .endTerminal: .panes
+        case .toggleMaximize, .nextPane, .previousPane, .movePaneToNewTab, .clearTerminal, .sendPaneToBackground,
+             .endTerminal: .panes
         case .nextTab, .previousTab, .closeTab, .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .lastTab: .tabs
         case .jumpToWaitingAgent, .allow, .allowAlways, .deny: .agents
         case .search, .toggleSidebar, .toggleInspector, .toggleAllProfilesAgents: .view
@@ -62,6 +63,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .previousPane: return "Previous Pane"
         case .movePaneToNewTab: return "Move Pane to New Tab"
         case .sendPaneToBackground: return "Send Pane to Background"
+        case .clearTerminal: return "Clear Terminal"
         case .endTerminal: return "End Terminal"
         case .nextTab: return "Next Tab"
         case .previousTab: return "Previous Tab"
@@ -89,6 +91,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .newClaudeSession: "Starts Claude in the active terminal's project"
         case .closeTab: "Terminals keep running in the background"
         case .allow, .allowAlways, .deny: "Answers the active pane's permission prompt"
+        case .clearTerminal: "Clears the screen and scrollback"
         case .jumpToWaitingAgent: "Across all profiles"
         default: nil
         }
@@ -109,6 +112,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .previousPane: return .cmd("[")
         case .movePaneToNewTab: return .cmd("t", option: true)
         case .sendPaneToBackground: return .cmd("w", option: true)
+        case .clearTerminal: return .cmd("k")
         case .endTerminal: return nil
         case .nextTab: return .cmd("]", shift: true)
         case .previousTab: return .cmd("[", shift: true)
@@ -118,7 +122,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .allow: return .cmd("1", option: true)
         case .allowAlways: return .cmd("2", option: true)
         case .deny: return .cmd("3", option: true)
-        case .search: return .cmd("k")
+        case .search: return .cmd("p")
         case .toggleSidebar: return KeyBinding(key: "s", command: true, control: true)
         case .toggleInspector: return KeyBinding(key: "i", command: true, control: true)
         case .toggleAllProfilesAgents: return nil

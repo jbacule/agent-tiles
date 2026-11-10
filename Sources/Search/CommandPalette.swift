@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// ⌘K search palette: find sessions, projects, open terminals and schedules across all profiles, or run
+/// Search palette (⌘P by default): find sessions, projects, open terminals and schedules across all profiles, or run
 /// an action. ↑/↓ move, ↩ opens (in a new tab), ⌥↩ opens in a split, ←/→ change type (with an empty
 /// query), Esc closes.
 struct CommandPalette: View {

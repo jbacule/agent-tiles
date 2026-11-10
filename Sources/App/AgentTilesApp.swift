@@ -47,7 +47,7 @@ final class WindowContext {
     var showSidebar = UserDefaults.standard.object(forKey: "window.showSidebar") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showSidebar, forKey: "window.showSidebar") }
     }
-    /// The ⌘K search palette is open.
+    /// The search palette is open.
     var showPalette = false
     /// A sheet the sidebar should present ("addFolder" / "newProfile"), requested from elsewhere (the palette).
     var requestedSheet: String?

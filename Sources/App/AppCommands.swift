@@ -35,6 +35,9 @@ struct AppCommands: Commands {
                 if let id = activeID, let p = context?.profileID { store.movePaneToNewTab(id, in: p) }
             }
             Divider()
+            item(.clearTerminal, enabled: activeID != nil) {
+                if let id = activeID { TerminalLayer.backend?.view(for: id)?.clearScreen() }
+            }
             item(.sendPaneToBackground, enabled: activeID != nil) { if let id = activeID { store.detach(id) } }
             item(.endTerminal, enabled: activeID != nil) { if let id = activeID { store.kill(id) } }
             Divider()

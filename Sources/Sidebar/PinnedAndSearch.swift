@@ -21,7 +21,7 @@ extension AppStore {
     }
 }
 
-/// Search field look-alike that opens the ⌘K palette.
+/// Search field look-alike that opens the search palette.
 struct SidebarSearchButton: View {
     @Environment(WindowContext.self) private var context
     @State private var hovering = false

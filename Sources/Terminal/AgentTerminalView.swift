@@ -90,6 +90,29 @@ final class AgentTerminalView: LocalProcessTerminalView {
         }
     }
 
+    /// ⌘ keys SwiftTerm handles itself before `interpretKeyEvents` (⌦ goes straight out as a forward delete)
+    /// or that the Edit menu would take (⌘Z). Keys bound to an app action are left to the menu.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard window?.firstResponder === self, let binding = KeyBinding(event: event),
+              ShortcutStore.shared.action(using: binding) == nil else { return super.performKeyEquivalent(with: event) }
+        switch binding {
+        case KeyBinding(key: KeyBinding.Special.forwardDelete.rawValue, command: true):
+            send([0x0B])  // ⌘⌦ delete to end of line (^K)
+        case .cmd("z"):
+            send([0x1F])  // ⌘Z undo the last edit (^_)
+        default:
+            return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
+
+    /// Clears the screen and scrollback, then asks the program to redraw (^L), so a shell shows a fresh prompt
+    /// at the top and Claude Code repaints its input box.
+    func clearScreen() {
+        feed(text: "\u{1B}[H\u{1B}[2J\u{1B}[3J")
+        send([0x0C])
+    }
+
     // MARK: Output
 
     override func dataReceived(slice: ArraySlice<UInt8>) {
