@@ -96,6 +96,10 @@ private struct PopupAnchor: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         let c = context.coordinator
         c.onClose = { isPresented = false }
+        // The panel hosts its own view tree, outside this window's environment; carry the theme over.
+        let palette = context.environment.themePalette
+        let scheme = context.environment.colorScheme
+        let content = { AnyView(self.content().environment(\.themePalette, palette).environment(\.colorScheme, scheme)) }
         if isPresented {
             // A click on the trigger while open first closes the popup (focus leaves the panel), then the
             // trigger's action reopens it. Treat that as "close".

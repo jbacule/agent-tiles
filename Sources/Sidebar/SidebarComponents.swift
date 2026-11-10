@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Soft tints derived from the theme (mockup `--accent-soft`, `--attn-soft`).
 extension Theme {
-    static var accentSoft: Color { accent.opacity(0.14) }
-    static var attentionSoft: Color { attention.opacity(0.13) }
+    static var accentSoft: ThemeColor { accent.opacity(0.14) }
+    static var attentionSoft: ThemeColor { attention.opacity(0.13) }
 }
 
 enum SidebarMetrics {
@@ -60,7 +60,7 @@ struct SidebarIconButton: View {
     let help: String
     var size: CGFloat = 22
     /// Fill used on hover; rows that already show `raise` on hover use `panel`.
-    var hoverFill: Color = Theme.raise
+    var hoverFill: ThemeColor = Theme.raise
     /// Persistent "on" look (accent tint), e.g. a profile whose window is open.
     var isOn = false
     let action: () -> Void

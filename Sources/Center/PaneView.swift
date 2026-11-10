@@ -147,7 +147,7 @@ private struct StateChip: View {
     let state: AgentState
 
     var body: some View {
-        let (fg, bg): (Color, Color) = switch state {
+        let (fg, bg): (ThemeColor, ThemeColor) = switch state {
         case .shell: (Theme.muted, Theme.raise)
         case .idle: (Theme.idle, Theme.raise)
         default: (Theme.color(for: state), Theme.color(for: state).opacity(0.13))

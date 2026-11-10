@@ -13,6 +13,7 @@ struct WindowRoot: View {
         Group {
             if let context {
                 WindowContent()
+                    .appTheme(store.profile(context.profileID)?.theme ?? .midnight)
                     .environment(context)
                     .focusedSceneValue(\.windowContext, context)
                     .onChange(of: context.profileID) { old, new in

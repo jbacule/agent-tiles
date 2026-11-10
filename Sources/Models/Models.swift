@@ -11,6 +11,10 @@ struct Profile: Identifiable, Codable, Hashable {
     var claudeConfigDir: String?
     /// Claude session IDs pinned to the top of the sidebar. Optional so older saved state still decodes.
     var pinnedSessionIDs: [String]?
+    /// `AppTheme` raw value. A string (not the enum) so a theme removed later can't break decoding.
+    var themeID: String?
+
+    var theme: AppTheme { themeID.flatMap(AppTheme.init(rawValue:)) ?? .midnight }
 
     var initial: String { String(name.prefix(1)).uppercased() }
 }

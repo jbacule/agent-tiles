@@ -83,6 +83,12 @@ final class AppStore {
         return p
     }
 
+    func setTheme(_ theme: AppTheme, forProfile profileID: UUID) {
+        guard let i = profiles.firstIndex(where: { $0.id == profileID }) else { return }
+        profiles[i].themeID = theme.rawValue
+        save()
+    }
+
     @discardableResult
     func addProject(path: String, to profileID: UUID) -> Project? {
         let clean = (path as NSString).standardizingPath

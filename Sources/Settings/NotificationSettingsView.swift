@@ -88,7 +88,7 @@ struct NotificationSettingsView: View {
         }
     }
 
-    private var statusColor: Color {
+    private var statusColor: ThemeColor {
         switch status {
         case .denied?: Theme.error
         case .notDetermined?, nil: Theme.muted
@@ -137,7 +137,7 @@ struct NotificationSettingsView: View {
 
     private var divider: some View { Theme.line.frame(height: 1).padding(.leading, 12) }
 
-    private func row(_ title: String, _ detail: String?, dot: Color? = nil, isOn: Binding<Bool>,
+    private func row(_ title: String, _ detail: String?, dot: ThemeColor? = nil, isOn: Binding<Bool>,
                      sound: Binding<Bool>? = nil) -> some View {
         SettingsSwitchRow(title: title, detail: detail, dot: dot, isOn: isOn, sound: sound)
     }
@@ -148,7 +148,7 @@ struct NotificationSettingsView: View {
 private struct SettingsSwitchRow: View {
     let title: String
     let detail: String?
-    let dot: Color?
+    let dot: ThemeColor?
     @Binding var isOn: Bool
     var sound: Binding<Bool>?
     @Environment(\.isEnabled) private var isEnabled

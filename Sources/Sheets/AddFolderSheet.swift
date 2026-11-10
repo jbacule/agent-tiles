@@ -114,7 +114,7 @@ struct AddFolderSheet: View {
         }
     }
 
-    private func note(_ text: String, color: Color = Theme.muted) -> some View {
+    private func note(_ text: String, color: ThemeColor = Theme.muted) -> some View {
         Text(text)
             .font(.system(size: 12.5))
             .foregroundStyle(color)

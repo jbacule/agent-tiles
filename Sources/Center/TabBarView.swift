@@ -136,8 +136,8 @@ private struct TabItemView: View {
         .padding(.trailing, 8)
         .frame(maxWidth: 220, maxHeight: .infinity)
         .frame(height: 36)
-        .background(isActive ? Theme.bg : Color.clear)
-        .background(dropIndicator == .into ? Theme.accent.opacity(0.16) : Color.clear)
+        .background(isActive ? Theme.bg : ThemeColor.clear)
+        .background(dropIndicator == .into ? Theme.accent.opacity(0.16) : ThemeColor.clear)
         .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
         .overlay(alignment: dropIndicator == .before ? .leading : .trailing) {
             if dropIndicator == .before || dropIndicator == .after {
@@ -174,7 +174,7 @@ private struct NewTabButtonStyle: ButtonStyle {
             .foregroundStyle(hovering && isEnabled ? Theme.fg : Theme.muted)
             .frame(width: 36)
             .frame(maxHeight: .infinity)
-            .background(hovering && isEnabled ? Theme.raise : Color.clear)
+            .background(hovering && isEnabled ? Theme.raise : ThemeColor.clear)
             .opacity(isEnabled ? 1 : 0.4)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }

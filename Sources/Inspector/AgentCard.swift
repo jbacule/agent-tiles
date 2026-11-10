@@ -70,7 +70,7 @@ struct AgentCard: View {
         .accessibilityAction(named: "Show terminal", reveal)
     }
 
-    private func borderColor(needsYou: Bool) -> Color {
+    private func borderColor(needsYou: Bool) -> ThemeColor {
         if needsYou { return Theme.attention }
         if isFocused { return Theme.accent.opacity(0.55) }
         return hovering ? Theme.line2 : Theme.line

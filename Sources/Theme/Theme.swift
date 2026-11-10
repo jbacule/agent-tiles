@@ -1,30 +1,31 @@
 import SwiftUI
 import AppKit
 
-/// Design tokens from the Agent Tiles mockup. Dark-first with a light variant.
+/// Design tokens from the Agent Tiles mockup. Each token is a `ThemeColor` that resolves against the
+/// window's palette (`\.themePalette`), so every profile can pick its own theme (`AppTheme`).
 enum Theme {
-    static let bg = dynamic(dark: 0x0b0d12, light: 0xe7eaf0)
-    static let panel = dynamic(dark: 0x12151c, light: 0xf5f6f9)
-    static let pane = dynamic(dark: 0x0d1016, light: 0xffffff)
-    static let raise = dynamic(dark: 0x191d27, light: 0xeceff5)
-    static let line = dynamic(dark: 0x232836, light: 0xdadfe8)
-    static let line2 = dynamic(dark: 0x2d3344, light: 0xc9cfdc)
-    static let fg = dynamic(dark: 0xd8dce7, light: 0x1a1e29)
-    static let muted = dynamic(dark: 0x878ea2, light: 0x5d6579)
-    static let faint = dynamic(dark: 0x5a6175, light: 0x8b92a5)
-    static let accent = dynamic(dark: 0x86a8ff, light: 0x3559cc)
-    static let accentInk = dynamic(dark: 0x0b0d12, light: 0xffffff)
-    static let attention = dynamic(dark: 0xf2b24e, light: 0xa86a0c)
-    static let working = dynamic(dark: 0x53c4d8, light: 0x0c7f95)
-    static let done = dynamic(dark: 0x71d093, light: 0x1f7f47)
-    static let idle = dynamic(dark: 0x8a91a6, light: 0x7a8297)
-    static let error = dynamic(dark: 0xef7171, light: 0xc53b3b)
+    static let bg = ThemeColor(.bg)
+    static let panel = ThemeColor(.panel)
+    static let pane = ThemeColor(.pane)
+    static let raise = ThemeColor(.raise)
+    static let line = ThemeColor(.line)
+    static let line2 = ThemeColor(.line2)
+    static let fg = ThemeColor(.fg)
+    static let muted = ThemeColor(.muted)
+    static let faint = ThemeColor(.faint)
+    static let accent = ThemeColor(.accent)
+    static let accentInk = ThemeColor(.accentInk)
+    static let attention = ThemeColor(.attention)
+    static let working = ThemeColor(.working)
+    static let done = ThemeColor(.done)
+    static let idle = ThemeColor(.idle)
+    static let error = ThemeColor(.error)
 
     static let mono = Font.system(size: 12, design: .monospaced)
     static let monoSmall = Font.system(size: 11, design: .monospaced)
     static let sectionLabel = Font.system(size: 11, weight: .medium)
 
-    static func color(for state: AgentState) -> Color {
+    static func color(for state: AgentState) -> ThemeColor {
         switch state {
         case .shell: faint
         case .idle: idle
@@ -33,13 +34,154 @@ enum Theme {
         case .done: done
         }
     }
+}
 
-    private static func dynamic(dark: UInt32, light: UInt32) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return NSColor(hex: isDark ? dark : light)
-        })
+// MARK: - Themes
+
+/// The themes a profile can pick. All are dark; Midnight (the original look) also has a light variant
+/// that follows the system appearance.
+enum AppTheme: String, CaseIterable, Identifiable {
+    case midnight, graphite, dusk, ember
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .midnight: "Midnight"
+        case .graphite: "Graphite"
+        case .dusk: "Dusk"
+        case .ember: "Ember"
+        }
     }
+
+    var palette: ThemePalette {
+        switch self {
+        case .midnight: .midnight
+        case .graphite: .graphite
+        case .dusk: .dusk
+        case .ember: .ember
+        }
+    }
+}
+
+/// One theme's colors. `light` is nil for dark-only themes, which stay dark in Light Mode.
+struct ThemePalette: Equatable, Sendable {
+    var dark: Colors
+    var light: Colors?
+
+    struct Colors: Equatable, Sendable {
+        var bg, panel, pane, raise, line, line2, fg, muted, faint: UInt32
+        var accent, accentInk, attention, working, done, idle, error: UInt32
+
+        subscript(token: ThemeColor.Token) -> UInt32 {
+            switch token {
+            case .bg: bg
+            case .panel: panel
+            case .pane: pane
+            case .raise: raise
+            case .line: line
+            case .line2: line2
+            case .fg: fg
+            case .muted: muted
+            case .faint: faint
+            case .accent: accent
+            case .accentInk: accentInk
+            case .attention: attention
+            case .working: working
+            case .done: done
+            case .idle: idle
+            case .error: error
+            }
+        }
+    }
+
+    var isDarkOnly: Bool { light == nil }
+
+    func hex(_ token: ThemeColor.Token, dark isDark: Bool) -> UInt32 {
+        (isDark ? dark : light ?? dark)[token]
+    }
+
+    /// Blue-black, periwinkle accent. The original Agent Tiles look.
+    static let midnight = ThemePalette(
+        dark: Colors(bg: 0x0b0d12, panel: 0x12151c, pane: 0x0d1016, raise: 0x191d27, line: 0x232836,
+                     line2: 0x2d3344, fg: 0xd8dce7, muted: 0x878ea2, faint: 0x5a6175, accent: 0x86a8ff,
+                     accentInk: 0x0b0d12, attention: 0xf2b24e, working: 0x53c4d8, done: 0x71d093,
+                     idle: 0x8a91a6, error: 0xef7171),
+        light: Colors(bg: 0xe7eaf0, panel: 0xf5f6f9, pane: 0xffffff, raise: 0xeceff5, line: 0xdadfe8,
+                      line2: 0xc9cfdc, fg: 0x1a1e29, muted: 0x5d6579, faint: 0x8b92a5, accent: 0x3559cc,
+                      accentInk: 0xffffff, attention: 0xa86a0c, working: 0x0c7f95, done: 0x1f7f47,
+                      idle: 0x7a8297, error: 0xc53b3b))
+
+    /// Neutral charcoal with no color cast, mint accent.
+    static let graphite = ThemePalette(
+        dark: Colors(bg: 0x101010, panel: 0x171717, pane: 0x121212, raise: 0x1f1f1f, line: 0x292929,
+                     line2: 0x353535, fg: 0xdcdcdc, muted: 0x8e8e8e, faint: 0x5f5f5f, accent: 0x7dd3b6,
+                     accentInk: 0x101010, attention: 0xf0b350, working: 0x6cc0de, done: 0x86cf8e,
+                     idle: 0x8c8c8c, error: 0xee7a72))
+
+    /// Deep violet night, lavender accent.
+    static let dusk = ThemePalette(
+        dark: Colors(bg: 0x0f0c16, panel: 0x16121f, pane: 0x110e19, raise: 0x1e1929, line: 0x292337,
+                     line2: 0x352d46, fg: 0xdfd9ea, muted: 0x908aa3, faint: 0x625b76, accent: 0xbfa3ff,
+                     accentInk: 0x0f0c16, attention: 0xf3b65c, working: 0x6ccbe0, done: 0x7fd3a0,
+                     idle: 0x928ca6, error: 0xf27c8c))
+
+    /// Warm espresso brown, copper accent.
+    static let ember = ThemePalette(
+        dark: Colors(bg: 0x110e0c, panel: 0x191512, pane: 0x13100e, raise: 0x221d19, line: 0x2e2722,
+                     line2: 0x3a322b, fg: 0xe6ddd3, muted: 0x9b9085, faint: 0x6a6058, accent: 0xeda071,
+                     accentInk: 0x110e0c, attention: 0xf0c64e, working: 0x6fc3c9, done: 0x9ccf7e,
+                     idle: 0x998f85, error: 0xef6f62))
+}
+
+extension EnvironmentValues {
+    /// The palette `Theme` tokens resolve against. Set per window from its profile's theme.
+    @Entry var themePalette: ThemePalette = .midnight
+}
+
+extension View {
+    /// Applies a theme to this view tree. Dark-only themes also force the dark color scheme, so native
+    /// bits (text fields, carets) match in Light Mode.
+    @ViewBuilder func appTheme(_ theme: AppTheme) -> some View {
+        let palette = theme.palette
+        if palette.isDarkOnly {
+            environment(\.themePalette, palette).environment(\.colorScheme, .dark)
+        } else {
+            environment(\.themePalette, palette)
+        }
+    }
+}
+
+/// A theme token. Usable anywhere a `Color` would be: as a `ShapeStyle` (`foregroundStyle`, `fill`,
+/// `background`, …) and as a view that fills its frame (`Theme.line.frame(height: 1)`).
+struct ThemeColor: ShapeStyle, View, Equatable {
+    enum Token: Sendable { case bg, panel, pane, raise, line, line2, fg, muted, faint
+        case accent, accentInk, attention, working, done, idle, error }
+
+    /// nil is fully transparent (`ThemeColor.clear`).
+    var token: Token?
+    var alpha: Double = 1
+
+    init(_ token: Token?, alpha: Double = 1) {
+        self.token = token
+        self.alpha = alpha
+    }
+
+    static let clear = ThemeColor(nil, alpha: 0)
+
+    func opacity(_ value: Double) -> ThemeColor { ThemeColor(token, alpha: alpha * value) }
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        Color(nsColor: nsColor(in: environment.themePalette, dark: environment.colorScheme == .dark))
+    }
+
+    /// Concrete color for AppKit views (the terminal).
+    func nsColor(in palette: ThemePalette, dark: Bool) -> NSColor {
+        guard let token else { return .clear }
+        return NSColor(hex: palette.hex(token, dark: dark), alpha: alpha)
+    }
+
+    var body: some View { Rectangle().fill(self) }
 }
 
 extension NSColor {

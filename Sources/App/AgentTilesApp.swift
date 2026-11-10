@@ -29,7 +29,8 @@ struct AgentTilesApp: App {
 
         // ⌘, opens this (Agent Tiles ▸ Settings…).
         Settings {
-            SettingsView()
+            SettingsRoot()
+                .environment(store)
         }
     }
 }
@@ -60,4 +61,14 @@ final class WindowContext {
 
 extension FocusedValues {
     @Entry var windowContext: WindowContext?
+}
+
+/// Settings has no profile of its own; it uses the theme of the last profile shown in a window.
+private struct SettingsRoot: View {
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        SettingsView()
+            .appTheme(store.lastProfileID.flatMap(store.profile)?.theme ?? .midnight)
+    }
 }

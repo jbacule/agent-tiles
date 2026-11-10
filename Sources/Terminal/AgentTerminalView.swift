@@ -130,21 +130,18 @@ final class AgentTerminalView: LocalProcessTerminalView {
         applyTheme()
     }
 
-    func applyTheme() {
-        nativeBackgroundColor = resolved(Theme.pane)
-        nativeForegroundColor = resolved(Theme.fg)
-        caretColor = resolved(Theme.accent)
-        selectedTextBackgroundColor = resolved(Theme.accent).withAlphaComponent(0.3)
-        needsDisplay = true
+    /// The theme of the profile this terminal belongs to; set by the pane hosting it.
+    var palette: ThemePalette = .midnight {
+        didSet { if palette != oldValue { applyTheme() } }
     }
 
-    /// Theme colors are dynamic; SwiftTerm stores concrete colors, so resolve for the current appearance.
-    private func resolved(_ color: SwiftUI.Color) -> NSColor {
-        let dynamic = NSColor(color)
-        var out = dynamic
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            out = dynamic.usingColorSpace(.sRGB) ?? dynamic
-        }
-        return out
+    /// SwiftTerm stores concrete colors, so resolve the theme for the current appearance.
+    func applyTheme() {
+        let dark = palette.isDarkOnly || effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        nativeBackgroundColor = Theme.pane.nsColor(in: palette, dark: dark)
+        nativeForegroundColor = Theme.fg.nsColor(in: palette, dark: dark)
+        caretColor = Theme.accent.nsColor(in: palette, dark: dark)
+        selectedTextBackgroundColor = Theme.accent.opacity(0.3).nsColor(in: palette, dark: dark)
+        needsDisplay = true
     }
 }
