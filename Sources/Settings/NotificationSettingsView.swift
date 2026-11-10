@@ -20,13 +20,13 @@ struct NotificationSettingsView: View {
                         + "Approval notifications have Allow and Deny buttons.",
                         dot: Theme.attention, isOn: $settings.needsYou)
                     divider
-                    row("Play a sound", nil, isOn: $settings.needsYouSound, indent: true)
+                    soundRow(isOn: $settings.needsYouSound)
                         .disabled(!settings.needsYou)
                     divider
                     row("An agent completes", "Claude finished its turn.",
                         dot: Theme.done, isOn: $settings.completed)
                     divider
-                    row("Play a sound", nil, isOn: $settings.completedSound, indent: true)
+                    soundRow(isOn: $settings.completedSound)
                         .disabled(!settings.completed)
                 }
 
@@ -143,9 +143,14 @@ struct NotificationSettingsView: View {
 
     private var divider: some View { Theme.line.frame(height: 1).padding(.leading, 12) }
 
-    private func row(_ title: String, _ detail: String?, dot: Color? = nil, isOn: Binding<Bool>,
-                     indent: Bool = false) -> some View {
-        SettingsSwitchRow(title: title, detail: detail, dot: dot, indent: indent, isOn: isOn)
+    private func row(_ title: String, _ detail: String?, dot: Color? = nil, isOn: Binding<Bool>) -> some View {
+        SettingsSwitchRow(title: title, detail: detail, dot: dot, icon: nil, isOn: isOn)
+    }
+
+    /// "Play a sound" under an event, with a speaker icon that follows the switch.
+    private func soundRow(isOn: Binding<Bool>) -> some View {
+        SettingsSwitchRow(title: "Play a sound", detail: nil, dot: nil,
+                          icon: isOn.wrappedValue ? "speaker.wave.2.fill" : "speaker.slash", isOn: isOn)
     }
 }
 
@@ -154,7 +159,8 @@ private struct SettingsSwitchRow: View {
     let title: String
     let detail: String?
     let dot: Color?
-    let indent: Bool
+    /// SF Symbol shown in the leading slot, for sub-rows such as "Play a sound".
+    let icon: String?
     @Binding var isOn: Bool
     @Environment(\.isEnabled) private var isEnabled
 
@@ -163,8 +169,12 @@ private struct SettingsSwitchRow: View {
             HStack(spacing: 10) {
                 if let dot {
                     Circle().fill(dot).frame(width: 7, height: 7)
-                } else if indent {
-                    Color.clear.frame(width: 7, height: 7)
+                } else if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(isOn ? Theme.accent : Theme.muted)
+                        .frame(width: 16)
+                        .padding(.leading, 10)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 12.5)).foregroundStyle(Theme.fg)
