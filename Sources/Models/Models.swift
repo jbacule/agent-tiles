@@ -106,9 +106,14 @@ final class TerminalSession: Identifiable {
     var title: String
     var state: AgentState
     var pendingPermission: PermissionRequest?
-    /// Last meaningful line of output, shown in the inspector.
+    /// What the agent is doing: the current tool or prompt (from hooks), or the last output line (heuristics).
     var lastActivity: String = ""
+    /// Claude's last reply, read when a turn ends (hooks only).
+    var lastReply: String = ""
     var updatedAt: Date = .now
+    /// When the current (or last) turn started and ended, for "working 2m" / "took 10s".
+    var turnStartedAt: Date?
+    var turnEndedAt: Date?
     let workingDirectory: String
     /// Executable + arguments started in the PTY (through the login shell).
     let launchCommand: [String]?

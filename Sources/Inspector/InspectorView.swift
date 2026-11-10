@@ -16,31 +16,37 @@ struct InspectorView: View {
         store.agents(in: context.inspectorShowsAllProfiles ? nil : context.profileID)
     }
 
+    /// Tally tile the user clicked to show only that state; nil shows every group.
+    @State private var filter: AgentState?
+
     var body: some View {
         let list = agents
+        let focusedID = store.activeTerminal(in: context.profileID)?.id
+        let groups = InspectorGroup.allCases.filter { filter == nil || $0.state == filter }
+            .map { group in (group, list.filter { $0.state == group.state }) }
+            .filter { !$0.1.isEmpty }
         VStack(alignment: .leading, spacing: 0) {
             header
             if !hooks.isConnected { ConnectClaudeBanner(hooks: hooks) }
             ScopeControl(showsAll: Binding(get: { context.inspectorShowsAllProfiles },
                                            set: { context.inspectorShowsAllProfiles = $0 }))
-            TallyView(agents: list)
+            TallyView(agents: list, filter: $filter)
             Rectangle().fill(Theme.line).frame(height: 1)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(InspectorGroup.allCases, id: \.self) { group in
-                        let items = list.filter { $0.state == group.state }
-                        if group == .needsYou || !items.isEmpty {
-                            GroupHeader(title: group.title, count: items.count)
-                            if items.isEmpty {
-                                Text("Nothing waiting on you.")
-                                    .font(.system(size: 12)).foregroundStyle(Theme.faint)
-                                    .padding(.horizontal, 4).padding(.top, 2).padding(.bottom, 4)
-                            }
-                            ForEach(items) { t in
-                                AgentCard(terminal: t, showsProfile: context.inspectorShowsAllProfiles,
-                                          showProfile: { showProfile(of: t) })
-                                    .padding(.bottom, 6)
-                            }
+                    if groups.isEmpty {
+                        Text(emptyMessage)
+                            .font(.system(size: 12)).foregroundStyle(Theme.faint)
+                            .padding(.horizontal, 4).padding(.top, 12)
+                    }
+                    ForEach(groups, id: \.0) { group, items in
+                        GroupHeader(title: group.title, count: items.count,
+                                    action: group == .done ? ("Clear", { items.forEach { store.markSeen($0.id) } }) : nil)
+                        ForEach(items) { t in
+                            AgentCard(terminal: t, showsProfile: context.inspectorShowsAllProfiles,
+                                      isFocused: t.id == focusedID,
+                                      showProfile: { showProfile(of: t) })
+                                .padding(.bottom, 6)
                         }
                     }
                 }
@@ -60,6 +66,14 @@ struct InspectorView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Removes only the Agent Tiles hooks from \(hooks.displayPath). A backup is saved as settings.json.agent-tiles-backup. Agent state falls back to reading terminal output.")
+        }
+    }
+
+    private var emptyMessage: String {
+        switch filter {
+        case nil: "No agents running."
+        case .needsYou: "Nothing waiting on you."
+        case let state?: "No agents \(InspectorGroup.allCases.first { $0.state == state }?.title.lowercased() ?? state.label)."
         }
     }
 
@@ -108,8 +122,10 @@ struct InspectorView: View {
     }
 }
 
+/// Groups in the order they're shown: what needs action first, then what's running, finished, and idle.
+/// Titles match the tally tiles.
 private enum InspectorGroup: CaseIterable {
-    case needsYou, working, idle, done
+    case needsYou, working, done, idle
 
     var state: AgentState {
         switch self {
@@ -124,8 +140,8 @@ private enum InspectorGroup: CaseIterable {
         switch self {
         case .needsYou: "Needs you"
         case .working: "Working"
-        case .idle: "Waiting for prompt"
-        case .done: "Completed"
+        case .idle: "Waiting"
+        case .done: "Done"
         }
     }
 }
@@ -161,44 +177,79 @@ private struct ScopeControl: View {
     }
 }
 
+/// Count per state. Each tile filters the list to that state; clicking it again shows everything.
 private struct TallyView: View {
     var agents: [TerminalSession]
+    @Binding var filter: AgentState?
 
     var body: some View {
         HStack(spacing: 6) {
-            tile(.needsYou, "Needs you")
-            tile(.working, "Working")
-            tile(.done, "Done")
-            tile(.idle, "Waiting")
+            ForEach(InspectorGroup.allCases, id: \.self) { group in
+                TallyTile(state: group.state, label: group.title,
+                          count: agents.filter { $0.state == group.state }.count,
+                          selected: filter == group.state) {
+                    filter = filter == group.state ? nil : group.state
+                }
+            }
         }
         .padding(.horizontal, 10).padding(.bottom, 10)
     }
+}
 
-    private func tile(_ state: AgentState, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text("\(agents.filter { $0.state == state }.count)")
-                .font(.system(size: 16, weight: .medium, design: .monospaced).monospacedDigit())
-                .foregroundStyle(Theme.color(for: state))
-            Text(label)
-                .font(.system(size: 10.5)).foregroundStyle(Theme.muted)
-                .lineLimit(1).minimumScaleFactor(0.8)
+private struct TallyTile: View {
+    let state: AgentState
+    let label: String
+    let count: Int
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(count)")
+                    .font(.system(size: 16, weight: .medium, design: .monospaced).monospacedDigit())
+                    .foregroundStyle(count == 0 ? Theme.faint : Theme.color(for: state))
+                Text(label)
+                    .font(.system(size: 10.5)).foregroundStyle(selected ? Theme.fg : Theme.muted)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 7).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.raise))
+            .overlay(RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(selected ? Theme.color(for: state) : (hovering ? Theme.line2 : .clear)))
+            .contentShape(RoundedRectangle(cornerRadius: 6))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 7).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.raise))
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(selected ? "Show all agents" : "Show only \(label.lowercased())")
+        .accessibilityLabel("\(count) \(label)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
 private struct GroupHeader: View {
     var title: String
     var count: Int
+    /// Optional trailing text button, e.g. "Clear" on Done.
+    var action: (String, () -> Void)?
+    @State private var hovering = false
 
     var body: some View {
-        HStack {
+        HStack(spacing: 8) {
             Text(title.uppercased())
-            Spacer()
             Text("\(count)").monospacedDigit()
+            Spacer()
+            if let action {
+                Button(action: action.1) {
+                    Text(action.0).tracking(0)
+                        .foregroundStyle(hovering ? Theme.fg : Theme.muted)
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering = $0 }
+                .help("Move every done agent to Waiting")
+            }
         }
         .font(.system(size: 11)).tracking(0.77).foregroundStyle(Theme.faint)
         .padding(.horizontal, 4).padding(.top, 12).padding(.bottom, 6)

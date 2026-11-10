@@ -239,7 +239,25 @@ final class AppStore {
         t.state = state
         t.pendingPermission = state == .needsYou ? permission : nil
         t.updatedAt = .now
+        switch state {
+        case .working where old != .working && old != .needsYou, .working where t.turnStartedAt == nil:
+            t.turnStartedAt = .now
+            t.turnEndedAt = nil
+        case .done where old != .done:
+            t.turnEndedAt = .now
+        case .idle, .shell:
+            t.turnStartedAt = nil
+            t.turnEndedAt = nil
+        default:
+            break
+        }
         if old != state { stateObservers.forEach { $0(t, old) } }
+    }
+
+    /// A finished turn the user has seen: back to waiting for a prompt.
+    func markSeen(_ terminalID: UUID) {
+        guard terminals[terminalID]?.state == .done else { return }
+        update(terminalID, state: .idle)
     }
 
     func answer(_ terminalID: UUID, _ answer: PermissionAnswer) {

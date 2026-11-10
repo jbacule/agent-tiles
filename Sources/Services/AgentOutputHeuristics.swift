@@ -5,7 +5,7 @@ import Foundation
 /// Output is buffered per terminal and processed at most every 250 ms. Patterns:
 /// - permission prompt ("Do you want to proceed?", "Do you want to make this edit", numbered "1. Yes") → `.needsYou`
 /// - "esc to interrupt" (Claude's working spinner) → `.working`; when it stops showing for a few seconds → `.done`
-/// It also keeps `terminal.lastActivity` at the last meaningful output line.
+/// For these terminals it also keeps `terminal.lastActivity` at the last meaningful output line.
 @MainActor
 final class AgentOutputHeuristics {
     private weak var store: AppStore?
@@ -80,7 +80,9 @@ final class AgentOutputHeuristics {
         }
         buffers[id] = b
 
-        if t.isAgent, let line = Self.lastMeaningfulLine(text) {
+        // With hooks, activity comes from hook events. Scraped output would overwrite it with whatever Claude
+        // redrew last, usually the status line (mangled by cursor moves).
+        if t.isAgent, !hasHooks(id), let line = Self.lastMeaningfulLine(text) {
             AgentMonitoring.setActivity(t, line)
         }
     }

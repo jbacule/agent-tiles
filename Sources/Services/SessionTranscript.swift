@@ -198,3 +198,41 @@ actor SessionScanner {
         }
     }
 }
+
+/// Reads the end of a transcript for the last thing Claude said.
+enum TranscriptTail {
+    private static let tailSize: UInt64 = 256 * 1024
+    private static let assistantNeedle = Data(#""type":"assistant""#.utf8)
+    static let replyLength = 240
+
+    /// Text of the last main-thread assistant message within the transcript's last 256 KB.
+    static func lastAssistantText(_ url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd() else { return nil }
+        do { try handle.seek(toOffset: size > tailSize ? size - tailSize : 0) } catch { return nil }
+        guard let data = try? handle.readToEnd() else { return nil }
+        for line in data.split(separator: UInt8(ascii: "\n")).reversed() {
+            guard line.range(of: assistantNeedle) != nil,
+                  let obj = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any],
+                  obj["type"] as? String == "assistant", obj["isSidechain"] as? Bool != true,
+                  let message = obj["message"] as? [String: Any],
+                  let items = message["content"] as? [[String: Any]] else { continue }
+            let text = items.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
+                .joined(separator: " ")
+            if let reply = clean(text) { return reply }
+        }
+        return nil
+    }
+
+    /// One line without the most common Markdown marks, truncated.
+    static func clean(_ text: String) -> String? {
+        var s = text
+        for mark in ["**", "__", "`"] { s = s.replacingOccurrences(of: mark, with: "") }
+        let words = s.split(whereSeparator: { $0.isWhitespace })
+            .filter { !$0.allSatisfy { "#>-*".contains($0) } }
+        let oneLine = words.joined(separator: " ")
+        guard !oneLine.isEmpty else { return nil }
+        return oneLine.count > replyLength ? String(oneLine.prefix(replyLength - 1)) + "…" : oneLine
+    }
+}

@@ -166,6 +166,7 @@ enum AgentMonitoring {
                 if switched {
                     lastTool[id] = nil
                     terminal.lastActivity = ""
+                    terminal.lastReply = ""
                     terminal.pendingPermission = nil
                     let known = store.sessions.first { $0.id == sid }?.title
                     terminal.title = known.flatMap { $0 == "Untitled session" ? nil : $0 } ?? "Claude"
@@ -178,6 +179,7 @@ enum AgentMonitoring {
 
         case "UserPromptSubmit":
             lastTool[id] = nil
+            terminal.lastReply = ""
             store.update(id, state: .working)
             if let prompt = event.string("prompt") { setActivity(terminal, "> " + prompt) }
 
@@ -218,6 +220,7 @@ enum AgentMonitoring {
             guard !isSubagent else { return }
             lastTool[id] = nil
             store.update(id, state: .done)
+            loadReply(for: terminal, event: event)
 
         case "SessionEnd":
             lastTool[id] = nil
@@ -260,6 +263,25 @@ enum AgentMonitoring {
         }
         if let tool, !tool.isEmpty { return tool }
         return message.isEmpty ? "Claude needs your input" : message
+    }
+
+    /// Claude's last reply for a finished turn: from the Stop payload when Claude Code sends it, else from the
+    /// end of the transcript (read off the main actor).
+    private static func loadReply(for terminal: TerminalSession, event: HookEvent) {
+        if let message = event.string("last_assistant_message"), let reply = TranscriptTail.clean(message) {
+            terminal.lastReply = reply
+            return
+        }
+        guard let path = event.string("transcript_path") else { return }
+        let sessionID = terminal.claudeSessionID
+        Task.detached(priority: .utility) {
+            guard let reply = TranscriptTail.lastAssistantText(URL(fileURLWithPath: path)) else { return }
+            await MainActor.run {
+                // Skip if a new turn or session started meanwhile.
+                guard terminal.state == .done, terminal.claudeSessionID == sessionID else { return }
+                terminal.lastReply = reply
+            }
+        }
     }
 
     static func setActivity(_ terminal: TerminalSession, _ line: String) {
