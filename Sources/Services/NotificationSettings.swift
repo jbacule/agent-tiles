@@ -19,6 +19,8 @@ final class NotificationSettings {
     var showDetails: Bool { didSet { save("showDetails", showDetails) } }
     /// Dock badge with the number of agents waiting on you.
     var dockBadge: Bool { didSet { save("dockBadge", dockBadge) } }
+    /// Status item in the menu bar: agents that need you, working and finished, and usage.
+    var menuBarIcon: Bool { didSet { save("menuBarIcon", menuBarIcon) } }
 
     private init() {
         let d = UserDefaults.standard
@@ -32,6 +34,7 @@ final class NotificationSettings {
         whileActive = read("whileActive", true)
         showDetails = read("showDetails", true)
         dockBadge = read("dockBadge", true)
+        menuBarIcon = read("menuBarIcon", true)
     }
 
     private static let prefix = "notifications."

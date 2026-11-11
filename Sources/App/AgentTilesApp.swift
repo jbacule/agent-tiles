@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct AgentTilesApp: App {
     @State private var store: AppStore
+    @State private var notificationSettings = NotificationSettings.shared
 
     init() {
         let store = AppStore()
@@ -32,6 +33,9 @@ struct AgentTilesApp: App {
             SettingsRoot()
                 .environment(store)
         }
+
+        // Status item with a dropdown (Sources/MenuBar). Settings → Notifications turns it off.
+        AgentTilesMenuBar(store: store, settings: notificationSettings)
     }
 }
 

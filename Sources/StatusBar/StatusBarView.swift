@@ -48,7 +48,7 @@ struct StatusBarView: View {
 }
 
 /// "5-hour [bar] 38%" (mockup `.use` / `.mtr`). Accent below 75%, attention from 75%, error from 90%.
-private struct UsageMeter: View {
+struct UsageMeter: View {
     var label: String
     var percent: Double
     var resetsAt: Date?

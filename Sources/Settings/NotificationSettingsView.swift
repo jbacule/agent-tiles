@@ -35,6 +35,9 @@ struct NotificationSettingsView: View {
                         isOn: $settings.showDetails)
                     divider
                     row("Dock badge", "The number of agents waiting on you.", isOn: $settings.dockBadge)
+                    divider
+                    row("Menu bar icon", "Shows how many agents are waiting on you. Click it to jump to an agent "
+                        + "or check usage.", isOn: $settings.menuBarIcon)
                 }
             }
             .padding(.horizontal, 20).padding(.bottom, 16)
