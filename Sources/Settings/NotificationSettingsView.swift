@@ -148,7 +148,7 @@ struct NotificationSettingsView: View {
 
 /// A settings row with a title, optional detail and a themed switch. Clicking the row toggles it.
 /// With `sound`, a speaker button beside the switch turns that event's sound on or off.
-private struct SettingsSwitchRow: View {
+struct SettingsSwitchRow: View {
     let title: String
     let detail: String?
     let dot: ThemeColor?

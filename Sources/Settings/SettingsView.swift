@@ -4,12 +4,14 @@ import SwiftUI
 /// window's style (panel sidebar, bg content, 38pt top band shared with the traffic lights).
 struct SettingsView: View {
     enum Section: String, CaseIterable, Identifiable {
+        case general = "General"
         case shortcuts = "Shortcuts"
         case notifications = "Notifications"
         case about = "About"
         var id: String { rawValue }
         var icon: String {
             switch self {
+            case .general: "gearshape"
             case .shortcuts: "keyboard"
             case .notifications: "bell"
             case .about: "info.circle"
@@ -59,6 +61,7 @@ struct SettingsView: View {
                 .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
 
                 switch section {
+                case .general: GeneralSettingsView()
                 case .shortcuts: ShortcutSettingsView()
                 case .notifications: NotificationSettingsView()
                 case .about: AboutSettingsView()

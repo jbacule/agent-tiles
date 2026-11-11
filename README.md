@@ -14,6 +14,10 @@ Design reference: `docs/design/mockup.html` (open in a browser).
 
 macOS notifications fire when an agent **needs you** (permission prompt or question) or **completes** a turn, for agents you can't see: while you're in another app, or in a background tab, another profile or the background list. Approval notifications have **Allow** and **Deny** buttons; clicking one opens its terminal. "Completed" shows the turn's duration and Claude's reply. A notification is removed once the agent is answered, seen or busy again. Choose events, sounds, details and the Dock badge in **Settings ▸ Notifications**.
 
+## Windows
+
+Each profile can have its own window (⌥-click a profile in the switcher, or **File ▸ New Agent Tiles Window**, which opens a profile that doesn't have a window yet). When Agent Tiles opens, the windows that were open come back, each on the desktop (Space) it was on last time. Windows you open later open where you are. Turn this off in **Settings ▸ General**.
+
 ## Rearranging tabs and panes
 
 - **Tabs:** drag a tab left or right of another tab to reorder it. To merge it into another tab as a split, hold it over that tab until it opens, then drop it on a pane's edge.

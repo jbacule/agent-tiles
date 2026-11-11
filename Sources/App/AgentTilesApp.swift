@@ -22,7 +22,11 @@ struct AgentTilesApp: App {
                 .environment(store)
                 .frame(minWidth: 900, minHeight: 560)
         } defaultValue: {
-            store.lastProfileID ?? store.profiles.first?.id ?? UUID()
+            // New Window opens a profile that has no window yet, so one profile never gets two windows.
+            let open = store.profilesWithOpenWindow
+            if let last = store.lastProfileID, !open.contains(last) { return last }
+            return store.profiles.first(where: { !open.contains($0.id) })?.id
+                ?? store.lastProfileID ?? store.profiles.first?.id ?? UUID()
         }
         // One compact top row (tab bar) instead of a title bar + tab bar.
         .windowStyle(.hiddenTitleBar)

@@ -11,6 +11,9 @@
 ## Windows
 `WindowGroup(for: UUID.self)`: one window per profile. `WindowContext` (environment) holds the window's current profile. Switching profile changes `context.profileID`; opening a profile in a new window uses `openWindow(value:)`, which brings an existing window for that profile forward. `store.profilesWithOpenWindow` tracks which profiles have windows.
 
+### Window desktops
+`WindowDesktops` (`Sources/App/WindowDesktops.swift`) saves each profile window's desktop as "display + desktop number" in UserDefaults (`window.desktops`), every 3 s and when the active Space changes. At launch it moves the first window and the reopened ones back with private SkyLight calls (`CGSMoveWindowsToManagedSpace`, looked up with `dlsym`; a missing symbol means no move). macOS window restoration isn't used: it saves nothing when "Close windows when quitting an application" is on, and on this setup it saved nothing even with `NSQuitAlwaysKeepsWindows`.
+
 ## Layers and how they plug in
 `AgentTilesApp.init` calls three install hooks:
 
