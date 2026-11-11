@@ -94,8 +94,10 @@ final class NotificationPoster: NSObject, UNUserNotificationCenterDelegate {
 
         if terminal.state == .needsYou {
             let permission = terminal.pendingPermission
-            let isApproval = permission?.message.map { $0.localizedCaseInsensitiveContains("permission") } ?? true
-            content.title = isApproval ? "Needs your approval" : "Needs your input"
+            let isQuestion = permission?.isQuestion == true
+            let isApproval = !isQuestion
+                && (permission?.message.map { $0.localizedCaseInsensitiveContains("permission") } ?? true)
+            content.title = isQuestion ? "Has questions for you" : isApproval ? "Needs your approval" : "Needs your input"
             if isApproval { content.categoryIdentifier = Self.approvalCategory }
             content.sound = settings.needsYouSound ? .default : nil
             if settings.showDetails, let detail = permission?.summary ?? permission?.message {

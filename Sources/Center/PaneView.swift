@@ -20,7 +20,11 @@ struct PaneView: View {
             TerminalHostView(terminalID: terminal.id, isActive: isActive)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if needsYou {
-                PermissionCard(terminalID: terminal.id, permission: terminal.pendingPermission)
+                if let questions = terminal.pendingPermission?.questions {
+                    QuestionCard(terminalID: terminal.id, questions: questions)
+                } else {
+                    PermissionCard(terminalID: terminal.id, permission: terminal.pendingPermission)
+                }
             }
         }
         .background(Theme.pane)
@@ -160,6 +164,74 @@ private struct StateChip: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
             .background(RoundedRectangle(cornerRadius: 4).fill(bg))
+    }
+}
+
+/// Claude asked questions (`AskUserQuestion`). They are answered in the terminal above, where each choice is
+/// visible; this card only lists them. Never sends keys: 1/2/3 would pick or cancel answers blindly.
+private struct QuestionCard: View {
+    @Environment(AppStore.self) private var store
+    let terminalID: UUID
+    let questions: [AgentQuestion]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(questions.count == 1 ? "Claude has a question" : "Claude has questions")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.attention)
+                .padding(.bottom, 6)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(questions.enumerated()), id: \.offset) { index, q in
+                        question(index + 1, q)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 180)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 8)
+            HStack(spacing: 8) {
+                Button { store.focus(terminalID) } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "keyboard")
+                        Text("Answer in terminal")
+                    }
+                }
+                .buttonStyle(CenterButtonStyle(primary: true))
+                Text("Pick each answer in the terminal, then submit.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.attention.opacity(0.13)))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.attention, lineWidth: 1))
+        .padding(.horizontal, 10)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
+    }
+
+    private func question(_ number: Int, _ q: AgentQuestion) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(number).").font(Theme.monoSmall).foregroundStyle(Theme.faint)
+                Text(q.question)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.fg)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !q.options.isEmpty {
+                Text(q.options.joined(separator: "  ·  ") + (q.multiSelect ? "  (choose any)" : ""))
+                    .font(Theme.monoSmall)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 18)
+            }
+        }
     }
 }
 

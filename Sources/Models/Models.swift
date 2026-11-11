@@ -99,6 +99,19 @@ struct PermissionRequest: Hashable {
     var summary: String
     /// Optional free-form text from the hook / prompt.
     var message: String?
+    /// Set when Claude is asking questions (`AskUserQuestion`), not asking to run a tool. These are answered in
+    /// the terminal: the permission keys (1/2/3) would pick or cancel answers without the user seeing them.
+    var questions: [AgentQuestion]?
+
+    var isQuestion: Bool { questions != nil }
+}
+
+/// One question from Claude's `AskUserQuestion` tool.
+struct AgentQuestion: Hashable {
+    var header: String?
+    var question: String
+    var options: [String]
+    var multiSelect: Bool
 }
 
 /// How Claude answers a permission prompt. Raw values are the keys sent to the PTY.

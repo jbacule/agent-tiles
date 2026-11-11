@@ -114,7 +114,8 @@ final class AgentOutputHeuristics {
 
     private static let promptPhrases = ["Do you want to proceed?", "Do you want to make this edit",
                                         "Do you want to create", "Do you want to allow"]
-    private static let toolHeaders: [(String, String)] = [
+    private static let questionMarkers = ["Submit answers", "Type something", "Tab/Arrow keys to navigate"]
+    private static let toolHeaders:[(String, String)] = [
         ("Bash command", "Bash"), ("Edit file", "Edit"), ("Create file", "Write"), ("Write file", "Write"),
         ("Fetch", "WebFetch"), ("Read file", "Read"), ("Tool use", "Tool"),
     ]
@@ -125,6 +126,10 @@ final class AgentOutputHeuristics {
         let hasChoices = newText.range(of: #"(❯|>)?\s*1\.\s*Yes"#, options: .regularExpression) != nil
             && newText.range(of: #"\b2\.\s"#, options: .regularExpression) != nil
         guard hasQuestion || hasChoices else { return nil }
+        // Claude's AskUserQuestion UI also lists "1. …" choices, but it is answered in the terminal.
+        if !hasQuestion, questionMarkers.contains(where: { context.localizedCaseInsensitiveContains($0) }) {
+            return PermissionRequest(summary: "Claude has questions for you", message: nil, questions: [])
+        }
 
         let lines = lines(of: context)
         let questionIndex = lines.lastIndex { l in promptPhrases.contains { l.contains($0) } }

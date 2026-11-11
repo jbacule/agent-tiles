@@ -20,6 +20,8 @@ enum AgentMonitoring {
     static private(set) var hookTerminals: Set<UUID> = []
     /// Last tool Claude was about to use, per terminal — used to describe a permission prompt.
     private static var lastTool: [UUID: String] = [:]
+    /// Questions from the last `AskUserQuestion` call, per terminal.
+    private static var lastQuestions: [UUID: [AgentQuestion]] = [:]
 
     // Providers. Swap these when a real source is available.
     static var usageProvider: UsageProvider = ClaudeOAuthUsageProvider()
@@ -192,6 +194,7 @@ enum AgentMonitoring {
         case "PreToolUse":
             let summary = toolSummary(event.payload)
             lastTool[id] = summary
+            lastQuestions[id] = questions(event.payload)
             store.update(id, state: .working)
             if let summary { setActivity(terminal, summary) }
 
@@ -199,6 +202,10 @@ enum AgentMonitoring {
             store.update(id, state: .working)
 
         case "PermissionRequest":
+            if let qs = questions(event.payload) ?? pendingQuestions(id) {
+                store.update(id, state: .needsYou, permission: questionRequest(qs))
+                return
+            }
             let summary = toolSummary(event.payload) ?? lastTool[id] ?? "Permission needed"
             store.update(id, state: .needsYou, permission: PermissionRequest(summary: summary, message: nil))
 
@@ -210,6 +217,11 @@ enum AgentMonitoring {
             }
             if let type, !["permission_prompt", "elicitation_dialog", "agent_needs_input"].contains(type) {
                 return // auth_success, quota, plugin notices, …
+            }
+            if terminal.state == .needsYou, terminal.pendingPermission?.isQuestion == true { return }
+            if let qs = pendingQuestions(id) {
+                store.update(id, state: .needsYou, permission: questionRequest(qs))
+                return
             }
             let summary = permissionSummary(message: message, lastTool: lastTool[id])
             // A PermissionRequest may have already given a better summary.
@@ -256,6 +268,38 @@ enum AgentMonitoring {
         let oneLine = arg.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
         let clipped = oneLine.count > 160 ? String(oneLine.prefix(159)) + "…" : oneLine
         return "\(tool)(\(clipped))"
+    }
+
+    /// The questions of an `AskUserQuestion` call, or nil for any other tool.
+    static func questions(_ payload: [String: Any]) -> [AgentQuestion]? {
+        guard payload["tool_name"] as? String == "AskUserQuestion" else { return nil }
+        let input = payload["tool_input"] as? [String: Any] ?? [:]
+        let raw = input["questions"] as? [[String: Any]] ?? []
+        return raw.compactMap { q in
+            guard let text = q["question"] as? String, !text.isEmpty else { return nil }
+            let options = (q["options"] as? [Any] ?? []).compactMap { o -> String? in
+                if let s = o as? String { return s }
+                return (o as? [String: Any])?["label"] as? String
+            }
+            let header = (q["header"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            return AgentQuestion(header: header, question: text, options: options,
+                                 multiSelect: q["multiSelect"] as? Bool ?? false)
+        }
+    }
+
+    /// The questions Claude is waiting on, when its last tool was `AskUserQuestion`.
+    private static func pendingQuestions(_ id: UUID) -> [AgentQuestion]? {
+        guard lastTool[id] == "AskUserQuestion" else { return nil }
+        return lastQuestions[id] ?? []
+    }
+
+    private static func questionRequest(_ qs: [AgentQuestion]) -> PermissionRequest {
+        let summary = switch qs.count {
+        case 0: "Claude has questions for you"
+        case 1: qs[0].question
+        default: "Claude has \(qs.count) questions for you"
+        }
+        return PermissionRequest(summary: summary, message: nil, questions: qs)
     }
 
     /// From "Claude needs your permission to use Bash" → `Bash(<last command>)` when the last tool matches, else "Bash".

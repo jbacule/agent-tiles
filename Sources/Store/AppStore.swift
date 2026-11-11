@@ -282,6 +282,11 @@ final class AppStore {
     }
 
     func answer(_ terminalID: UUID, _ answer: PermissionAnswer) {
+        // Questions are answered in the terminal; permission keys would choose or cancel answers blindly.
+        if terminals[terminalID]?.pendingPermission?.isQuestion == true {
+            focus(terminalID)
+            return
+        }
         backend?.send(answer.rawValue, to: terminalID)
         update(terminalID, state: answer == .no ? .idle : .working)
     }

@@ -125,9 +125,13 @@ struct AppCommands: Commands {
     private var activeProject: Project? {
         activeID.flatMap { store.terminals[$0] }.flatMap { store.project($0.projectID) }
     }
-    /// The active pane, when it is waiting on a permission prompt.
+    /// The active pane, when it is waiting on a permission prompt (questions are answered in the terminal).
     private var waitingID: UUID? {
-        activeID.flatMap { store.terminals[$0]?.state == .needsYou ? $0 : nil }
+        activeID.flatMap {
+            guard let t = store.terminals[$0], t.state == .needsYou, t.pendingPermission?.isQuestion != true
+            else { return nil }
+            return $0
+        }
     }
     /// Project a new shell opens in: the active terminal's project, else the profile's first.
     private var projectForNew: UUID? { context.flatMap { store.defaultProjectID(for: $0.profileID) } }

@@ -44,12 +44,18 @@ struct AgentCard: View {
 
             if needsYou {
                 HStack(spacing: 5) {
-                    Button("Allow") { store.answer(t.id, .yes) }
-                        .buttonStyle(TileButtonStyle(primary: true))
-                    Button("Deny") { store.answer(t.id, .no) }
-                        .buttonStyle(TileButtonStyle())
-                    Button(background ? "Attach" : "Jump to", action: reveal)
-                        .buttonStyle(TileButtonStyle())
+                    if t.pendingPermission?.isQuestion == true {
+                        // Questions are answered in the terminal, where each choice is visible.
+                        Button("Answer", action: reveal)
+                            .buttonStyle(TileButtonStyle(primary: true))
+                    } else {
+                        Button("Allow") { store.answer(t.id, .yes) }
+                            .buttonStyle(TileButtonStyle(primary: true))
+                        Button("Deny") { store.answer(t.id, .no) }
+                            .buttonStyle(TileButtonStyle())
+                        Button(background ? "Attach" : "Jump to", action: reveal)
+                            .buttonStyle(TileButtonStyle())
+                    }
                 }
                 .padding(.leading, 15).padding(.top, 8)
             }
