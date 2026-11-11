@@ -58,9 +58,6 @@ struct InspectorView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             hooks.refresh()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .agentTilesRevealTerminal)) { note in
-            if let id = note.object as? UUID { revealFromNotification(id) }
-        }
         .confirmationDialog("Disconnect Claude Code?", isPresented: $confirmDisconnect) {
             Button("Disconnect", role: .destructive) { hooks.disconnect() }
             Button("Cancel", role: .cancel) {}
@@ -104,20 +101,6 @@ struct InspectorView: View {
             openWindow(value: t.profileID)
         } else {
             context.profileID = t.profileID
-        }
-    }
-
-    /// A notification was clicked. Exactly one window acts: the one showing the terminal's profile, or else
-    /// the window of the first open profile, which switches to it.
-    private func revealFromNotification(_ id: UUID) {
-        guard let t = store.terminals[id] else { return }
-        if t.profileID == context.profileID {
-            openWindow(value: context.profileID)
-            store.focus(id)
-        } else if !store.profilesWithOpenWindow.contains(t.profileID),
-                  store.profiles.first(where: { store.profilesWithOpenWindow.contains($0.id) })?.id == context.profileID {
-            context.profileID = t.profileID
-            store.focus(id)
         }
     }
 }

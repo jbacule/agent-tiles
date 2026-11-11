@@ -52,6 +52,8 @@ struct WindowRoot: View {
 private struct WindowContent: View {
     @Environment(AppStore.self) private var store
     @Environment(WindowContext.self) private var context
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.controlActiveState) private var activeState
 
     /// Persisted across windows and launches. Clamped on read, so a stale value can't break the layout.
     @AppStorage("layout.sidebarWidth") private var sidebarWidth = Double(ColumnLimits.sidebar.ideal)
@@ -126,6 +128,30 @@ private struct WindowContent: View {
         // The title bar is hidden (see AgentTilesApp); this title only names the window in
         // Mission Control and the Window menu.
         .navigationTitle("Agent Tiles — \(profile?.name ?? "")")
+        // Remember the window the user was last in, so a clicked notification switches that one.
+        .onChange(of: activeState, initial: true) { _, state in
+            if state == .key { store.lastProfileID = context.profileID }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .agentTilesRevealTerminal)) { note in
+            if let id = note.object as? UUID { revealFromNotification(id) }
+        }
+    }
+
+    /// A notification was clicked. Exactly one window acts: the one already showing the terminal's profile,
+    /// or else the window the user was last in, which switches to that profile.
+    private func revealFromNotification(_ id: UUID) {
+        guard let t = store.terminals[id] else { return }
+        if t.profileID == context.profileID {
+            openWindow(value: context.profileID)
+            store.focus(id)
+            return
+        }
+        guard !store.profilesWithOpenWindow.contains(t.profileID) else { return }
+        let open = store.profiles.map(\.id).filter { store.profilesWithOpenWindow.contains($0) }
+        let switcher = store.lastProfileID.flatMap { open.contains($0) ? $0 : nil } ?? open.first
+        guard switcher == context.profileID else { return }
+        context.profileID = t.profileID
+        store.focus(id)
     }
 
     private var shownInspectorWidth: CGFloat {
