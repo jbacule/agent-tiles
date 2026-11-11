@@ -17,17 +17,17 @@ struct WindowRoot: View {
                     .appTheme(store.profile(context.profileID)?.theme ?? .midnight)
                     .environment(context)
                     .focusedSceneValue(\.windowContext, context)
-                    // Put the window back on the desktop this profile's window was on last time.
+                    // Put the window back where this profile's window was last time: desktop, size and position.
                     .background(WindowAccessor { window in
                         nsWindow = window
-                        WindowDesktops.attach(window, profileID: context.profileID, restore: true)
+                        WindowPlacement.attach(window, profileID: context.profileID, restore: true)
                     })
                     .onChange(of: context.profileID) { old, new in
                         profileID = new
                         store.lastProfileID = new
                         store.profilesWithOpenWindow.remove(old)
                         store.profilesWithOpenWindow.insert(new)
-                        if let nsWindow { WindowDesktops.attach(nsWindow, profileID: new, restore: false) }
+                        if let nsWindow { WindowPlacement.attach(nsWindow, profileID: new, restore: false) }
                     }
             } else {
                 Color.clear

@@ -16,7 +16,7 @@ macOS notifications fire when an agent **needs you** (permission prompt or quest
 
 ## Windows
 
-Each profile can have its own window (⌥-click a profile in the switcher, or **File ▸ New Agent Tiles Window**, which opens a profile that doesn't have a window yet). When Agent Tiles opens, the windows that were open come back, each on the desktop (Space) it was on last time. Windows you open later open where you are. Turn this off in **Settings ▸ General**.
+Each profile can have its own window (⌥-click a profile in the switcher, or **File ▸ New Agent Tiles Window**, which opens a profile that doesn't have a window yet). Each profile's window remembers its own size and position. When Agent Tiles opens, the windows that were open come back, each on the desktop (Space) it was on last time; windows you open later open on the desktop you're on. Turn this off in **Settings ▸ General**.
 
 ## Rearranging tabs and panes
 
