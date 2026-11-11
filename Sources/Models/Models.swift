@@ -106,6 +106,14 @@ struct PermissionRequest: Hashable {
     var isQuestion: Bool { questions != nil }
 }
 
+/// A note from Claude Code's built-in "you should know" plugin, e.g. "✦ Heads up · Customers on the Wi-Fi …".
+struct HeadsUpNote: Hashable {
+    /// The label before the dot, e.g. "Heads up".
+    var tag: String
+    var text: String
+    var shownAt: Date
+}
+
 /// One question from Claude's `AskUserQuestion` tool.
 struct AgentQuestion: Hashable {
     var header: String?
@@ -138,6 +146,8 @@ final class TerminalSession: Identifiable {
     var lastActivity: String = ""
     /// Claude's last reply, read when a turn ends (hooks only).
     var lastReply: String = ""
+    /// The last "✦ Heads up · …" note Claude Code showed. Claude closes it after ~20 s; the card keeps it.
+    var headsUp: HeadsUpNote?
     var updatedAt: Date = .now
     /// When the current (or last) turn started and ended, for "working 2m" / "took 10s".
     var turnStartedAt: Date?

@@ -80,6 +80,11 @@ final class AgentOutputHeuristics {
         }
         buffers[id] = b
 
+        // Claude Code closes its "Heads up" notes after ~20 s; keep the last one for the agent card.
+        if isAgent, let (tag, note) = Self.headsUp(in: window), t.headsUp?.text != note || t.headsUp?.tag != tag {
+            t.headsUp = HeadsUpNote(tag: tag, text: note, shownAt: .now)
+        }
+
         // With hooks, activity comes from hook events. Scraped output would overwrite it with whatever Claude
         // redrew last, usually the status line (mangled by cursor moves).
         if t.isAgent, !hasHooks(id), let line = Self.lastMeaningfulLine(text) {
@@ -145,6 +150,25 @@ final class AgentOutputHeuristics {
         }
         let question = questionIndex.map { lines[$0] }
         return PermissionRequest(summary: summary ?? question ?? "Permission prompt", message: question)
+    }
+
+    /// `✦ Heads up · <note, wrapped over several lines> 1: Learn more  2: Knew this already  0: Dismiss`
+    private static let headsUpPattern = try! NSRegularExpression(pattern:
+        #"✦\s*([A-Za-z][A-Za-z' ]{0,30}?)\s+·\s+(.+?)\s+\d:\s*(?:Learn more|Knew this already|Return to topic|What is this|Dismiss)"#,
+        options: [.dotMatchesLineSeparators])
+
+    /// The last complete "Heads up" note in the text: its tag and its text on one line.
+    static func headsUp(in text: String) -> (String, String)? {
+        guard text.contains("✦") else { return nil }
+        let ns = text as NSString
+        guard let m = headsUpPattern.matches(in: text, range: NSRange(location: 0, length: ns.length)).last
+        else { return nil }
+        let tag = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+        let note = ns.substring(with: m.range(at: 2))
+            .components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+        // A redraw cut mid-note can splice in other UI; skip anything implausible.
+        guard !note.isEmpty, note.count <= 600, !note.contains("✦") else { return nil }
+        return (tag, note)
     }
 
     private static let boxOnly = CharacterSet(charactersIn: "─│┃┄┅┆┇┈┉┊┋╭╮╯╰┌┐└┘├┤┬┴┼═║╔╗╚╝╠╣╦╩╬▔▁▏▕·•… \t")

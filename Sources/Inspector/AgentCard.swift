@@ -42,6 +42,11 @@ struct AgentCard: View {
             detail
                 .padding(.leading, 15).padding(.top, 5)
 
+            if let note = t.headsUp {
+                headsUp(note)
+                    .padding(.leading, 15).padding(.top, 6)
+            }
+
             if needsYou {
                 HStack(spacing: 5) {
                     if t.pendingPermission?.isQuestion == true {
@@ -105,6 +110,30 @@ struct AgentCard: View {
                     .lineLimit(1).truncationMode(.tail)
             }
         }
+    }
+
+    /// The last "✦ Heads up" note from Claude Code, kept after Claude closes it.
+    private func headsUp(_ note: HeadsUpNote) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text("✦ \(note.tag)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.accent)
+                    Text(note.shownAt, style: .relative).font(Theme.monoSmall).foregroundStyle(Theme.faint)
+                }
+                Text(note.text)
+                    .font(.system(size: 11.5)).foregroundStyle(Theme.fg)
+                    .lineSpacing(1.5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            SidebarIconButton(systemImage: "xmark", help: "Clear this note", size: 18) {
+                terminal.headsUp = nil
+            }
+        }
+        .padding(.horizontal, 7).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 5).fill(Theme.accentSoft))
+        .help("Claude Code closes these notes after about 20 seconds. In the terminal: 1 Learn more · 2 Knew this already · 0 Dismiss")
     }
 
     /// Small icon actions shown while the pointer is over the card (clicking the card itself shows the terminal).
