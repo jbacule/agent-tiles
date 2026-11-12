@@ -39,6 +39,7 @@ struct WindowRoot: View {
             profileID = id
             store.profilesWithOpenWindow.insert(id)
             store.lastProfileID = id
+            store.openProfileWindow = { [openWindow] in openWindow(value: $0) }
             reopenSavedWindows(except: id)
         }
         .onDisappear {

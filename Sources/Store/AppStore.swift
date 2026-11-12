@@ -39,6 +39,9 @@ final class AppStore {
     @ObservationIgnored var outputObservers: [(UUID, String) -> Void] = []
     /// Called when a terminal's state changes (old, new). Used for notifications.
     @ObservationIgnored var stateObservers: [(TerminalSession, AgentState) -> Void] = []
+    /// Opens a window for a profile. Set by `WindowRoot` (SwiftUI's `openWindow` only exists in views), so code
+    /// outside a view (the MCP control server) can show a profile that has no window.
+    @ObservationIgnored var openProfileWindow: ((UUID) -> Void)?
 
     init() {
         load()
@@ -144,8 +147,10 @@ final class AppStore {
 
     /// Start a fresh Claude session in a project (optionally with a prompt). With `inWorktree`, Claude creates a
     /// git worktree under `.claude/worktrees/` on its own branch and asks whether to keep it when it exits.
-    func newClaude(in projectID: UUID, prompt: String? = nil, inWorktree: Bool = false, mode: OpenMode) {
-        guard let project = project(projectID) else { return }
+    /// With `mode` nil the terminal starts in the background (no tab), as the MCP control server does.
+    @discardableResult
+    func newClaude(in projectID: UUID, prompt: String? = nil, inWorktree: Bool = false, mode: OpenMode?) -> UUID? {
+        guard let project = project(projectID) else { return nil }
         var cmd = ["claude"]
         // `--worktree` takes an optional name, so a prompt after it would be read as the name: Claude picks
         // the name unless there is a prompt to follow.
@@ -157,16 +162,17 @@ final class AppStore {
         let t = TerminalSession(profileID: project.profileID, projectID: projectID, title: prompt ?? "New session",
                                 state: prompt == nil ? .idle : .working, workingDirectory: project.path, launchCommand: cmd)
         launch(t, mode: mode, tabTitle: project.name)
+        return t.id
     }
 
     private static func worktreeName() -> String {
         "session-" + UUID().uuidString.prefix(6).lowercased()
     }
 
-    private func launch(_ t: TerminalSession, mode: OpenMode, tabTitle: String) {
+    private func launch(_ t: TerminalSession, mode: OpenMode?, tabTitle: String) {
         terminals[t.id] = t
         backend?.start(t)
-        place(t.id, mode: mode, title: tabTitle)
+        if let mode { place(t.id, mode: mode, title: tabTitle) }
     }
 
     /// Put an existing (background) terminal into its profile's workspace.

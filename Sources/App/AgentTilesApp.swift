@@ -12,6 +12,7 @@ struct AgentTilesApp: App {
         SessionDiscovery.install(on: store)     // Sources/Services (projects, sessions, folder watching)
         AgentMonitoring.install(on: store)      // Sources/Services (agent state, notifications, usage, schedules)
         WorkspacePersistence.install(on: store) // Sources/Store (restore + autosave tabs and terminals per profile)
+        ControlServer.install(on: store)        // Sources/Services (MCP server for outside controllers, when on)
         _store = State(initialValue: store)
     }
 

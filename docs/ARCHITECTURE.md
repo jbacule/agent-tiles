@@ -21,6 +21,8 @@
 - `SessionDiscovery.install(on:)` scans each project's Claude folder, fills `store.sessions`, reads the git branch, and watches for changes.
 - `AgentMonitoring.install(on:)` decides each terminal's `AgentState` (idle / working / needsYou / done) from Claude Code hook events and terminal output, calls `store.update(_:state:permission:)`, posts notifications, and loads usage and schedules.
 
+`ControlServer.install(on:)` (`Sources/Services/ControlServer.swift`) runs the MCP server when Settings → General turns it on (`mcp.enabled`). It listens on `<support folder>/mcp.sock` (0600), one JSON-RPC message per line. Claude Code starts `<support folder>/mcp/agent-tiles-mcp`, a script that pipes stdio to the socket with `nc -U`. Tools live in `ControlTools`; they return metadata only (no titles, prompts, replies, permission details or output), because the controller may use another Claude account. `start_session` starts terminals in the background (`newClaude(mode: nil)`). `store.openProfileWindow` (set by `WindowRoot`) lets it open a profile window from outside a view.
+
 ## Transcript format (observed)
 Each line of a session `.jsonl` is a JSON object with `type`. Useful types: `custom-title` (`customTitle`), `summary` (`summary`), `last-prompt` (`lastPrompt`), `user` (`message.content`, `cwd`, `gitBranch`, `timestamp`).
 
