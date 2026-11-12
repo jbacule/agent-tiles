@@ -1,29 +1,25 @@
 import AppKit
 import SwiftUI
 
-/// The Brain chat's window: one floating panel for the whole app. Opening it from any profile window, the menu
-/// bar or the shortcut brings it to the desktop (Space) you're on, over full-screen windows too.
+/// Agent Tiles Assistant's window: one floating panel for the whole app. Opening it from any profile window or
+/// the shortcut brings it to the desktop (Space) you're on, over full-screen windows too.
 @MainActor
 final class BrainPanel: NSPanel {
     private static var shared: BrainPanel?
 
-    /// Shows the panel, or hides it when it's already in front. With `anchor` (a menu bar icon's screen frame)
-    /// it drops down right under it.
-    static func toggle(store: AppStore, below anchor: NSRect? = nil) {
+    /// Shows the panel, or hides it when it's already in front.
+    static func toggle(store: AppStore) {
         if let panel = shared, panel.isVisible, panel.isKeyWindow {
             panel.orderOut(nil)
         } else {
-            show(store: store, below: anchor)
+            show(store: store)
         }
     }
 
-    static func show(store: AppStore, below anchor: NSRect? = nil) {
+    static func show(store: AppStore) {
         let panel = shared ?? make(store: store)
         shared = panel
         NSApplication.shared.activate()
-        if let anchor {
-            panel.setFrameTopLeftPoint(NSPoint(x: anchor.midX - panel.frame.width / 2, y: anchor.minY - 6))
-        }
         panel.fitOnScreen()
         panel.makeKeyAndOrderFront(nil)
         NotificationCenter.default.post(name: .agentTilesBrainFocusInput, object: nil)

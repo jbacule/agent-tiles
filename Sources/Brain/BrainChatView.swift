@@ -1,7 +1,11 @@
 import SwiftUI
 
-/// The Brain chat: header (account and New Chat), the conversation, and a composer.
+/// Agent Tiles Assistant: header (scope and New Chat), the conversation, and a composer.
+/// `compact` is the version inside the menu bar dropdown: no title or scope picker (a popup would close the
+/// dropdown), and an Open in Window button instead.
 struct BrainChatView: View {
+    var compact = false
+    var onOpenWindow: (() -> Void)? = nil
     @Environment(AppStore.self) private var store
     @State private var chat = BrainChat.shared
     @State private var draft = ""
@@ -18,7 +22,7 @@ struct BrainChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            if compact { compactHeader } else { header }
             Theme.line.frame(height: 1)
             if chat.items.isEmpty { emptyState } else { conversation }
             composer
@@ -52,6 +56,21 @@ struct BrainChatView: View {
         .frame(height: WindowChrome.topBarHeight)
         .contentShape(Rectangle())
         .gesture(WindowDragGesture())
+    }
+
+    private var compactHeader: some View {
+        HStack(spacing: 6) {
+            Text(chat.scope(in: store).flatMap(store.profile)?.name ?? "All Profiles")
+                .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+                .lineLimit(1)
+            Spacer(minLength: 6)
+            SidebarIconButton(systemImage: "macwindow", help: "Open in window", size: 22) { onOpenWindow?() }
+            SidebarIconButton(systemImage: "square.and.pencil", help: "New chat", size: 22) {
+                chat.newConversation()
+                inputFocused = true
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 5)
     }
 
     // MARK: Conversation

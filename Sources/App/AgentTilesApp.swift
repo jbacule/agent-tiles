@@ -14,7 +14,6 @@ struct AgentTilesApp: App {
         WorkspacePersistence.install(on: store) // Sources/Store (restore + autosave tabs and terminals per profile)
         ControlServer.install(on: store)        // Sources/Services (MCP server for outside controllers, when on)
         SessionBrain.install(on: store)         // Sources/Services (local digest of every session in every account)
-        BrainStatusItem.install(on: store)      // Sources/Brain (the Brain chat's menu bar icon)
         _store = State(initialValue: store)
     }
 
