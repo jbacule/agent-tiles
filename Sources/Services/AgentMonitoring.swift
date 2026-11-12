@@ -64,7 +64,25 @@ enum AgentMonitoring {
         guard let store else { return }
         // Local sources first: usage may wait on a keychain prompt.
         store.schedules = await scheduleProvider.loadSchedules()
+        Task { await refreshLocalUsage() }
         await refreshUsage()
+    }
+
+    private static var localScanning = false
+    private static var lastLocalScan: Date = .distantPast
+
+    /// Re-add the last 7 days of tokens from each account's session logs. The first scan reads every recent
+    /// log; later ones read only what was appended, so this is cheap enough to run when usage details open.
+    /// `maxAge` skips the scan when the last one is newer than that.
+    static func refreshLocalUsage(maxAge: TimeInterval = 0) async {
+        guard let store, !localScanning, Date().timeIntervalSince(lastLocalScan) >= maxAge else { return }
+        localScanning = true
+        defer { localScanning = false; lastLocalScan = Date() }
+        let accounts = Set(store.profiles.map { store.claudeDirectory(forProfile: $0.id) })
+        for dir in accounts {
+            let usage = await LocalUsageScanner.shared.scan(accountDirectory: dir)
+            store.localUsage[dir.standardizedFileURL.path] = usage
+        }
     }
 
     /// A plain shell started Claude: track it as an agent, titled from its session when known.

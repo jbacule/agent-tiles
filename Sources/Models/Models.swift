@@ -196,4 +196,40 @@ struct UsageSnapshot: Hashable, Codable {
     var fiveHourResetsAt: Date?
     var weeklyPercent: Double
     var weeklyResetsAt: Date?
+    /// Weekly limits for one model or surface ("Fable", "Sonnet"), in the server's order.
+    var scopedWeekly: [UsageLimit]? = nil
+    /// Pay-as-you-go spend past the plan's limits, when the plan has it.
+    var extraUsage: ExtraUsage? = nil
+}
+
+struct UsageLimit: Hashable, Codable {
+    var label: String
+    var percent: Double
+    var resetsAt: Date?
+}
+
+struct ExtraUsage: Hashable, Codable {
+    var isEnabled: Bool
+    /// Amounts in minor units of `currency` (cents for USD).
+    var monthlyLimit: Double?
+    var usedCredits: Double?
+    var percent: Double?
+    var currency: String?
+}
+
+/// Token use read from one Claude account's local session logs (this Mac only).
+struct LocalUsage: Hashable {
+    struct Day: Hashable { var date: Date; var tokens: Int }
+    struct Model: Hashable { var name: String; var tokens: Int }
+    /// Oldest first; the last is today.
+    var days: [Day]
+    var input = 0
+    var output = 0
+    var cacheRead = 0
+    var cacheWrite = 0
+    var sessions = 0
+    /// Most tokens first.
+    var models: [Model] = []
+
+    var total: Int { input + output + cacheRead + cacheWrite }
 }

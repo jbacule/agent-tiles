@@ -57,17 +57,52 @@ struct ClaudeOAuthUsageProvider: UsageProvider {
         }
     }
 
-    /// `{"five_hour": {"utilization": 38.0, "resets_at": "…"}, "seven_day": {…}}`
+    /// `{"five_hour": {"utilization": 38.0, "resets_at": "…"}, "seven_day": {…}, "seven_day_sonnet": {…},
+    ///   "limits": [{"kind": "weekly_scoped", "percent": 0, "resets_at": "…", "scope": {"model": {"display_name": "Fable"}}}],
+    ///   "extra_usage": {"is_enabled": true, "monthly_limit": 5000, "used_credits": 1240, "utilization": 24.8, "currency": "USD"}}`
     static func parse(_ data: Data) -> UsageSnapshot? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         func window(_ key: String) -> (Double, Date?)? {
-            guard let w = json[key] as? [String: Any], let u = w["utilization"] as? Double else { return nil }
+            guard let w = json[key] as? [String: Any], let u = number(w["utilization"]) else { return nil }
             return (u, (w["resets_at"] as? String).flatMap(parseDate))
         }
         guard let five = window("five_hour") else { return nil }
         let week = window("seven_day")
         return UsageSnapshot(fiveHourPercent: five.0, fiveHourResetsAt: five.1,
-                             weeklyPercent: week?.0 ?? 0, weeklyResetsAt: week?.1)
+                             weeklyPercent: week?.0 ?? 0, weeklyResetsAt: week?.1,
+                             scopedWeekly: scopedWeekly(json, legacy: window),
+                             extraUsage: extraUsage(json["extra_usage"]))
+    }
+
+    /// Per-model weekly rows. Newer replies list them in `limits[]` with the server's own label; older ones
+    /// only have fixed `seven_day_<model>` keys.
+    private static func scopedWeekly(_ json: [String: Any], legacy: (String) -> (Double, Date?)?) -> [UsageLimit] {
+        if let rows = json["limits"] as? [[String: Any]] {
+            return rows.compactMap { row in
+                guard row["kind"] as? String == "weekly_scoped",
+                      let percent = number(row["percent"]) ?? number(row["utilization"]) else { return nil }
+                let scope = row["scope"] as? [String: Any]
+                let label = ((scope?["model"] ?? scope?["surface"]) as? [String: Any])?["display_name"] as? String
+                return UsageLimit(label: label ?? "Other", percent: percent,
+                                  resetsAt: (row["resets_at"] as? String).flatMap(parseDate))
+            }
+        }
+        return [("seven_day_opus", "Opus"), ("seven_day_sonnet", "Sonnet")].compactMap { key, label in
+            legacy(key).map { UsageLimit(label: label, percent: $0.0, resetsAt: $0.1) }
+        }
+    }
+
+    private static func extraUsage(_ value: Any?) -> ExtraUsage? {
+        guard let e = value as? [String: Any], let enabled = e["is_enabled"] as? Bool else { return nil }
+        return ExtraUsage(isEnabled: enabled, monthlyLimit: number(e["monthly_limit"]),
+                          usedCredits: number(e["used_credits"]), percent: number(e["utilization"]),
+                          currency: e["currency"] as? String)
+    }
+
+    private static func number(_ value: Any?) -> Double? {
+        // JSON booleans also arrive as NSNumber.
+        guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+        return n.doubleValue
     }
 
     private static func parseDate(_ s: String) -> Date? {

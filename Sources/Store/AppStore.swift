@@ -27,6 +27,8 @@ final class AppStore {
     var schedules: [ScheduleItem] = []
     /// Usage per Claude account folder path (see `ClaudeAccounts`).
     var usage: [String: UsageStatus] = [:]
+    /// Last 7 days of tokens per Claude account folder path, from local session logs (see `LocalUsageScanner`).
+    var localUsage: [String: LocalUsage] = [:]
     /// The profile most recently shown in a window; new windows open on it (persisted by WorkspacePersistence).
     @ObservationIgnored var lastProfileID: UUID?
     /// Profiles that currently have a window open (maintained by `WindowRoot`).

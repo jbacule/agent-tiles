@@ -67,8 +67,9 @@ private struct RightClickCatcher: NSViewRepresentable {
     }
 }
 
-/// The card every popup sits in.
-private struct PopupCard<Content: View>: View {
+/// The card every popup sits in. Pads itself by `PopupCard.shadowInset` so its panel has room for the shadow.
+struct PopupCard<Content: View>: View {
+    static var shadowInset: CGFloat { 10 }
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -78,7 +79,7 @@ private struct PopupCard<Content: View>: View {
             .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.line2, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 9))
             .fixedSize()
-            .padding(10)   // Room for the shadow inside the panel.
+            .padding(Self.shadowInset)   // Room for the shadow inside the panel.
             .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
     }
 }
