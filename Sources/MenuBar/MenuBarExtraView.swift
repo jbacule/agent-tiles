@@ -279,8 +279,10 @@ private struct MenuBarUsageRow: View {
             HStack(spacing: 14) {
                 switch status {
                 case .loaded(let usage):
-                    UsageMeter(label: "5-hour", percent: usage.fiveHourPercent, resetsAt: nil)
-                    UsageMeter(label: "Weekly", percent: usage.weeklyPercent, resetsAt: nil)
+                    // Natural width: the percentage's flexible frame would otherwise take the row's spare
+                    // room and squeeze the labels.
+                    UsageMeter(label: "5-hour", percent: usage.fiveHourPercent, resetsAt: nil).fixedSize()
+                    UsageMeter(label: "Weekly", percent: usage.weeklyPercent, resetsAt: nil).fixedSize()
                 case .unavailable:
                     Text("Usage unavailable").foregroundStyle(Theme.faint)
                 case nil:
