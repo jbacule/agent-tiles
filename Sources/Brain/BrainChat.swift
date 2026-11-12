@@ -557,6 +557,11 @@ final class BrainChat {
         case "answer_permission":
             return (input?["decision"] as? String) == "deny" ? "Denied a permission prompt" : "Allowed a permission prompt"
         case "show_agent": return "Showed an agent"
+        case "list_sessions": return "Listed sessions"
+        case "resume_session": return "Opened a session"
+        case "stop_session": return "Stopped a session"
+        case "add_project": return "Added a project"
+        case "create_profile": return "Created a profile"
         case "show_profile": return "Showed a profile"
         case "session_overview": return "Looked over session history"
         case "search_sessions":

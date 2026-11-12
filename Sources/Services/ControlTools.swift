@@ -17,10 +17,9 @@ enum ControlTools {
 
     static let instructions = """
     Agent Tiles runs Claude Code agents in terminals, grouped into profiles. Each profile uses its own Claude \
-    account. The agent tools show status only (profiles, accounts, usage, projects, agent states). Call \
-    list_agents to see what needs attention, list_projects to find where to start work. New sessions and \
-    prompts run on the account of the project's profile. Confirm with the user before answering a permission \
-    prompt. For past work, session_overview lists projects per account and search_sessions returns short \
+    account. Call list_agents to see what needs attention, list_projects to find where to start work, and \
+    list_sessions or search_sessions to find past work to resume. New sessions and prompts run on the account of \
+    the project's profile. Confirm with the user before answering a permission prompt or stopping a session. For past work, session_overview lists projects per account and search_sessions returns short \
     digests of past sessions (title, first ask, files, commits, last reply).
     """
 
@@ -63,6 +62,30 @@ enum ControlTools {
             tool("show_profile",
                  "Bring Agent Tiles forward on this profile's window.",
                  ["profile_id": string("Profile (from list_profiles).")], required: ["profile_id"]),
+            tool("list_sessions",
+                 "Past Claude sessions of one project that can be resumed here, newest first: id, title, branch, last activity, and whether it's open now.",
+                 ["project_id": string("Project (from list_projects)."),
+                  "limit": ["type": "integer", "description": "Maximum results (default 20, at most 100)."]],
+                 required: ["project_id"], readOnly: true),
+            tool("resume_session",
+                 "Reopen a past Claude session in a tab of its project's profile (or bring it forward if it's already open). "
+                    + "The session's folder must be a project in a profile; use add_project first if it isn't.",
+                 ["session_id": string("Session id (from list_sessions or search_sessions; the first 8 characters are enough)."),
+                  "show": ["type": "boolean", "description": "Bring Agent Tiles forward on it (default true)."]],
+                 required: ["session_id"]),
+            tool("stop_session",
+                 "Stop a running agent and close its terminal. Its conversation stays saved and can be resumed. Confirm with the user first.",
+                 ["agent_id": string("Agent (from list_agents).")], required: ["agent_id"], destructive: true),
+            tool("add_project",
+                 "Add a folder to a profile as a project, so its sessions are listed and can be started or resumed there.",
+                 ["profile_id": string("Profile (from list_profiles)."),
+                  "path": string("Folder path; ~ is allowed.")],
+                 required: ["profile_id", "path"]),
+            tool("create_profile",
+                 "Create a profile, optionally on a Claude account folder (from list_profiles' account values, such as ~/.claude-gusi). Without one it uses the default account.",
+                 ["name": string("Profile name."),
+                  "account": string("Claude account folder, such as ~/.claude-work.")],
+                 required: ["name"]),
             tool("session_overview",
                  "Past Claude sessions per account and project: session count, turns and last activity. From the Session Brain.",
                  ["account": string("Only this account (as named in the result).")], readOnly: true),
@@ -105,6 +128,11 @@ enum ControlTools {
         case "answer_permission": return answerPermission(args, store)
         case "show_agent": return showAgent(args, store)
         case "show_profile": return showProfile(args, store)
+        case "list_sessions": return listSessions(args, store)
+        case "resume_session": return resumeSession(args, store)
+        case "stop_session": return stopSession(args, store)
+        case "add_project": return addProject(args, store)
+        case "create_profile": return createProfile(args, store)
         case "session_overview": return sessionOverview(args)
         case "search_sessions": return searchSessions(args)
         default: return .failure(Failure(message: "Unknown tool: \(name)"))
@@ -197,6 +225,96 @@ enum ControlTools {
         NSApplication.shared.activate()
         store.openProfileWindow?(id)
         return .success(["shown": id.uuidString])
+    }
+
+    // MARK: Managing sessions, projects and profiles
+
+    private static func listSessions(_ args: [String: Any], _ store: AppStore) -> Result {
+        guard case .success(let id?) = optionalID(args, "project_id"), let project = store.project(id) else {
+            return .failure(Failure(message: "project_id must be a project id from list_projects."))
+        }
+        let limit = min(max((args["limit"] as? Int) ?? 20, 1), 100)
+        let sessions = store.sessions(in: project.id).sorted { $0.lastActivity > $1.lastActivity }.prefix(limit)
+        return .success(["project": project.name, "sessions": sessions.map { s -> [String: Any] in
+            ["id": s.id, "title": s.title, "branch": s.gitBranch ?? NSNull(), "last_activity": date(s.lastActivity),
+             "in_worktree": s.worktreePath != nil, "automated": s.isAutomated,
+             "open": store.terminal(forClaudeSession: s.id) != nil]
+        }])
+    }
+
+    private static func resumeSession(_ args: [String: Any], _ store: AppStore) -> Result {
+        let raw = ((args["session_id"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
+        guard raw.count >= 8 else { return .failure(Failure(message: "session_id needs at least its first 8 characters.")) }
+        let matches = store.sessions.filter { $0.id == raw || $0.id.hasPrefix(raw) }
+        guard matches.count <= 1 else {
+            return .failure(Failure(message: "More than one session starts with \(raw); use the full id."))
+        }
+        guard let session = matches.first else {
+            var message = "That session isn't in any profile's projects."
+            if let record = SessionBrain.records.first(where: { $0.id.hasPrefix(raw) }), let path = record.path {
+                message += " Its folder is \(path): add it with add_project, then try again."
+            }
+            return .failure(Failure(message: message))
+        }
+        store.open(session, mode: .newTab)
+        guard let t = store.terminal(forClaudeSession: session.id) else {
+            return .failure(Failure(message: "Couldn't open the session."))
+        }
+        if args["show"] as? Bool ?? true { reveal(t, store) }
+        return .success(["agent": agentInfo(t, store)])
+    }
+
+    private static func stopSession(_ args: [String: Any], _ store: AppStore) -> Result {
+        switch agent(args, store) {
+        case .failure(let e): return .failure(e)
+        case .success(let t):
+            let info = agentInfo(t, store)
+            store.kill(t.id)
+            return .success(["stopped": info])
+        }
+    }
+
+    private static func addProject(_ args: [String: Any], _ store: AppStore) -> Result {
+        guard case .success(let id?) = optionalID(args, "profile_id"), store.profile(id) != nil else {
+            return .failure(Failure(message: "profile_id must be a profile id from list_profiles."))
+        }
+        guard let raw = (args["path"] as? String)?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else {
+            return .failure(Failure(message: "path is empty."))
+        }
+        let path = ((raw as NSString).expandingTildeInPath as NSString).standardizingPath
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
+            return .failure(Failure(message: "No folder at \(raw)."))
+        }
+        if let existing = store.projects.first(where: { $0.path == path }) {
+            return .failure(Failure(message: "That folder is already a project in the \(store.profile(existing.profileID)?.name ?? "other") profile (project_id \(existing.id.uuidString))."))
+        }
+        guard let project = store.addProject(path: path, to: id) else {
+            return .failure(Failure(message: "Couldn't add the folder."))
+        }
+        return .success(["project": ["id": project.id.uuidString, "profile_id": id.uuidString, "name": project.name,
+                                     "path": project.displayPath] as [String: Any]])
+    }
+
+    private static func createProfile(_ args: [String: Any], _ store: AppStore) -> Result {
+        guard let name = (args["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+            return .failure(Failure(message: "name is empty."))
+        }
+        var account: String?
+        if let raw = (args["account"] as? String)?.trimmingCharacters(in: .whitespaces), !raw.isEmpty {
+            let dir = ClaudeAccounts.resolve(raw)
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else {
+                return .failure(Failure(message: "No Claude account folder at \(raw). Sign in with that folder first."))
+            }
+            account = ClaudeAccounts.displayPath(dir)
+        }
+        let profile = store.addProfile(named: name)
+        if let account, let i = store.profiles.firstIndex(where: { $0.id == profile.id }) {
+            store.profiles[i].claudeConfigDir = account
+            store.save()
+        }
+        return .success(["profile": profileInfo(store.profile(profile.id) ?? profile, store)])
     }
 
     // MARK: Session Brain
