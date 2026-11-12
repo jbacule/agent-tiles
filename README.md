@@ -18,9 +18,13 @@ macOS notifications fire when an agent **needs you** (permission prompt or quest
 
 Each profile can have its own window (⌥-click a profile in the switcher, or **File ▸ New Agent Tiles Window**, which opens a profile that doesn't have a window yet). Each profile's window remembers its own size and position. When Agent Tiles opens, the windows that were open come back, each on the desktop (Space) it was on last time; windows you open later open on the desktop you're on. Turn this off in **Settings ▸ General**.
 
+## Brain
+
+A chat for the whole app: the brain button in the sidebar, ⌘B or the menu bar opens it on whatever desktop you're on. It can see and steer every profile, project and agent, search every past session in every Claude account, and keep notes on how you work. Replies can include tables, charts, stat tiles, session and agent cards and action buttons. It runs `claude` on your own account (All Profiles, or one profile's account). Its session digests are kept on this Mac in `~/Library/Application Support/AgentTiles/brain/` (Settings ▸ General ▸ Session Brain).
+
 ## Control via MCP
 
-Another app, such as a voice assistant or any Claude Code session, can watch and steer Agent Tiles through a local MCP server. Turn it on in **Settings ▸ General**, then register it once with the command shown there (`claude mcp add --scope user agent-tiles -- "…/AgentTiles/mcp/agent-tiles-mcp"`). Tools: `list_profiles` (account and plan usage per profile), `list_projects`, `list_agents` (state and timing), `start_session`, `send_prompt`, `answer_permission`, `show_agent` and `show_profile`.
+Another app, such as a voice assistant or any Claude Code session, can watch and steer Agent Tiles through a local MCP server. Turn it on in **Settings ▸ General**, then register it once with the command shown there (`claude mcp add --scope user agent-tiles -- "…/AgentTiles/mcp/agent-tiles-mcp"`). Tools: `list_profiles` (account and plan usage per profile), `list_projects`, `list_agents` (state and timing), `start_session`, `send_prompt`, `answer_permission`, `show_agent`, `show_profile`, and with Session Brain on, `session_overview` and `search_sessions`.
 
 It shares status only, never what a session says: no titles, prompts, replies, tool details or terminal output. So a controller signed in to one Claude account can watch profiles on other accounts without their content crossing over. Sessions and prompts it starts run on the profile's own account.
 

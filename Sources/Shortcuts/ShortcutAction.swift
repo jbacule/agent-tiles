@@ -25,6 +25,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     case jumpToWaitingAgent, allow, allowAlways, deny
     // View
     case search, toggleSidebar, toggleInspector, toggleAllProfilesAgents, zoomIn, zoomOut, actualSize
+    case toggleBrain
     // Profiles
     case nextProfile, previousProfile, newProfile, profileSettings
     case profile1, profile2, profile3, profile4, profile5, profile6, profile7, profile8, profile9
@@ -43,7 +44,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
              .endTerminal: .panes
         case .nextTab, .previousTab, .closeTab, .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .lastTab: .tabs
         case .jumpToWaitingAgent, .allow, .allowAlways, .deny: .agents
-        case .search, .toggleSidebar, .toggleInspector, .toggleAllProfilesAgents, .zoomIn, .zoomOut, .actualSize: .view
+        case .search, .toggleSidebar, .toggleInspector, .toggleAllProfilesAgents, .zoomIn, .zoomOut, .actualSize,
+             .toggleBrain: .view
         default: .profiles
         }
     }
@@ -82,6 +84,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .zoomIn: return "Bigger Text"
         case .zoomOut: return "Smaller Text"
         case .actualSize: return "Actual Text Size"
+        case .toggleBrain: return "Brain Chat"
         case .nextProfile: return "Next Profile"
         case .previousProfile: return "Previous Profile"
         case .newProfile: return "New Profile…"
@@ -100,6 +103,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .clearTerminal: "Clears the screen and scrollback"
         case .jumpToWaitingAgent: "Across all profiles"
         case .zoomIn, .zoomOut, .actualSize: "Text size in every terminal"
+        case .toggleBrain: "Opens on the desktop you're on, from any profile"
         default: nil
         }
     }
@@ -137,6 +141,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .zoomIn: return .cmd("=")
         case .zoomOut: return .cmd("-")
         case .actualSize: return .cmd("0")
+        case .toggleBrain: return .cmd("b")
         case .nextProfile: return KeyBinding(key: "]", command: true, control: true)
         case .previousProfile: return KeyBinding(key: "[", command: true, control: true)
         case .newProfile: return .cmd("n", shift: true)

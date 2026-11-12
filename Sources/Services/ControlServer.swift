@@ -26,8 +26,17 @@ enum ControlServer {
         get { UserDefaults.standard.bool(forKey: enabledKey) }
         set {
             UserDefaults.standard.set(newValue, forKey: enabledKey)
-            newValue ? start() : stop()
+            if newValue { start() } else if !chatInUse { stop() }
         }
+    }
+
+    /// The Brain chat talks to the app through this server too, so it runs while the chat is used even when
+    /// the setting (for outside controllers) is off.
+    private static var chatInUse = false
+
+    static func keepRunningForChat() {
+        chatInUse = true
+        start()
     }
 
     static var isRunning: Bool { listener != nil }

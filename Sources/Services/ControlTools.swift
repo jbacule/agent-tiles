@@ -2,11 +2,14 @@ import AppKit
 
 /// The MCP tools `ControlServer` offers.
 ///
-/// **Metadata only.** A controller may run on a different Claude account than the profiles it watches (say, a
-/// personal account watching a company profile), so nothing written in a session ever leaves through these tools:
-/// no session or tab titles, prompts, replies, tool or permission details, terminal output or transcripts. What
-/// is shared: profiles, their account folder and plan usage, project folders and branches, and each agent's
-/// state and timing. Prompts can go *in* (`start_session`, `send_prompt`); they run on the profile's own account.
+/// **Live agents: metadata only.** The agent tools share no tab titles, prompts, replies, tool or permission
+/// details or terminal output: profiles, their account folder and plan usage, project folders and branches, and
+/// each agent's state and timing. Prompts can go *in* (`start_session`, `send_prompt`); they run on the profile's
+/// own account.
+///
+/// **Session history: the Session Brain.** `session_overview` and `search_sessions` return the small digests
+/// from `SessionBrain` (title, first ask, files, commits, last words) across every account. They work only while
+/// Settings → General → Session Brain is on.
 @MainActor
 enum ControlTools {
     struct Failure: Error { let message: String }
@@ -14,10 +17,11 @@ enum ControlTools {
 
     static let instructions = """
     Agent Tiles runs Claude Code agents in terminals, grouped into profiles. Each profile uses its own Claude \
-    account. These tools show status only (profiles, accounts, usage, projects, agent states), never what a \
-    session says. Call list_agents to see what needs attention, list_projects to find where to start work. \
-    New sessions and prompts run on the account of the project's profile. Confirm with the user before \
-    answering a permission prompt.
+    account. The agent tools show status only (profiles, accounts, usage, projects, agent states). Call \
+    list_agents to see what needs attention, list_projects to find where to start work. New sessions and \
+    prompts run on the account of the project's profile. Confirm with the user before answering a permission \
+    prompt. For past work, session_overview lists projects per account and search_sessions returns short \
+    digests of past sessions (title, first ask, files, commits, last reply).
     """
 
     // MARK: Definitions
@@ -59,6 +63,18 @@ enum ControlTools {
             tool("show_profile",
                  "Bring Agent Tiles forward on this profile's window.",
                  ["profile_id": string("Profile (from list_profiles).")], required: ["profile_id"]),
+            tool("session_overview",
+                 "Past Claude sessions per account and project: session count, turns and last activity. From the Session Brain.",
+                 ["account": string("Only this account (as named in the result).")], readOnly: true),
+            tool("search_sessions",
+                 "Short digests of past Claude sessions across all accounts, newest first: title, first ask, folder, branch, "
+                    + "time span, turns, files edited, commits and Claude's last reply. All filters are optional.",
+                 ["query": string("Words that must all appear (any case) in the title, ask, last reply, files, commits or project."),
+                  "account": string("Only this account (from session_overview)."),
+                  "project": string("Only this project name (from session_overview)."),
+                  "since": string("Only sessions active on or after this date (YYYY-MM-DD)."),
+                  "limit": ["type": "integer", "description": "Maximum results (default 30, at most 200)."]],
+                 readOnly: true),
         ]
     }
 
@@ -89,6 +105,8 @@ enum ControlTools {
         case "answer_permission": return answerPermission(args, store)
         case "show_agent": return showAgent(args, store)
         case "show_profile": return showProfile(args, store)
+        case "session_overview": return sessionOverview(args)
+        case "search_sessions": return searchSessions(args)
         default: return .failure(Failure(message: "Unknown tool: \(name)"))
         }
     }
@@ -181,8 +199,75 @@ enum ControlTools {
         return .success(["shown": id.uuidString])
     }
 
+    // MARK: Session Brain
+
+    private static func brainRecords() -> Swift.Result<[BrainRecord], Failure> {
+        guard SessionBrain.isEnabled else {
+            return .failure(Failure(message: "The Session Brain is off. Turn it on in Agent Tiles Settings → General."))
+        }
+        guard SessionBrain.lastUpdated != nil else {
+            return .failure(Failure(message: "The Session Brain is still reading transcripts. Try again in a minute."))
+        }
+        return .success(SessionBrain.records)
+    }
+
+    private static func sessionOverview(_ args: [String: Any]) -> Result {
+        let records: [BrainRecord]
+        switch brainRecords() { case .failure(let e): return .failure(e); case .success(let r): records = r }
+        let account = (args["account"] as? String)?.lowercased()
+        let filtered = records.filter { account == nil || $0.account == account }
+        let groups = Dictionary(grouping: filtered) { "\($0.account)\u{0}\($0.path ?? $0.project)" }
+        let projects = groups.values.compactMap { s -> [String: Any]? in
+            guard let first = s.first else { return nil }
+            return ["account": first.account, "project": first.project, "path": first.path ?? NSNull(),
+                    "sessions": s.count, "turns": s.reduce(0) { $0 + $1.turns }, "last_active": date(first.end)]
+        }.sorted { ($0["last_active"] as? String ?? "") > ($1["last_active"] as? String ?? "") }
+        return .success(["accounts": Array(Set(records.map(\.account))).sorted(),
+                         "total_sessions": filtered.count, "updated_at": date(SessionBrain.lastUpdated),
+                         "projects": projects])
+    }
+
+    private static func searchSessions(_ args: [String: Any]) -> Result {
+        let records: [BrainRecord]
+        switch brainRecords() { case .failure(let e): return .failure(e); case .success(let r): records = r }
+        let words = ((args["query"] as? String) ?? "").lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        let account = (args["account"] as? String)?.lowercased()
+        let project = (args["project"] as? String)?.lowercased()
+        var since: Date?
+        if let raw = args["since"] as? String, !raw.isEmpty {
+            let f = DateFormatter()
+            f.dateFormat = "yyyy-MM-dd"
+            guard let d = f.date(from: raw) else { return .failure(Failure(message: "since must be a date like 2026-11-01.")) }
+            since = d
+        }
+        let limit = min(max((args["limit"] as? Int) ?? 30, 1), 200)
+        let matches = records.lazy.filter { r in
+            if let account, r.account != account { return false }
+            if let project, r.project.lowercased() != project { return false }
+            if let since, (r.end ?? .distantPast) < since { return false }
+            guard !words.isEmpty else { return true }
+            let hay = ([r.title, r.ask, r.outcome, r.project, r.branch].compactMap { $0 } + r.files + r.commits)
+                .joined(separator: " ").lowercased()
+            return words.allSatisfy(hay.contains)
+        }
+        let page = Array(matches.prefix(limit))
+        return .success(["count": page.count, "sessions": page.map { r -> [String: Any] in
+            var info: [String: Any] = ["id": r.id, "account": r.account, "project": r.project, "turns": r.turns,
+                                       "start": date(r.start), "end": date(r.end)]
+            if let v = r.path { info["path"] = v }
+            if let v = r.title { info["title"] = v }
+            if let v = r.ask { info["ask"] = v }
+            if let v = r.outcome { info["last_reply"] = v }
+            if let v = r.branch { info["branch"] = v }
+            if !r.files.isEmpty { info["files"] = r.files }
+            if !r.commits.isEmpty { info["commits"] = r.commits }
+            if r.automated { info["automated"] = true }
+            return info
+        }])
+    }
+
     /// The same as clicking a notification: focus the terminal, and show its profile in a window.
-    private static func reveal(_ t: TerminalSession, _ store: AppStore) {
+    static func reveal(_ t: TerminalSession, _ store: AppStore) {
         NSApplication.shared.activate()
         store.focus(t.id)
         if store.profilesWithOpenWindow.contains(t.profileID) || store.profilesWithOpenWindow.isEmpty {
@@ -192,7 +277,7 @@ enum ControlTools {
         }
     }
 
-    // MARK: Encoding (metadata only, see the type comment)
+    // MARK: Encoding (live agents: metadata only, see the type comment)
 
     private static func profileInfo(_ p: Profile, _ store: AppStore) -> [String: Any] {
         let dir = store.claudeDirectory(forProfile: p.id)
