@@ -597,9 +597,8 @@ enum BrainActions {
                 ControlTools.reveal(t, store)
             }
         case "show_profile":
-            if let id = (item["profile_id"] as? String).flatMap(UUID.init), store.profile(id) != nil {
-                NSApplication.shared.activate()
-                store.openProfileWindow?(id)
+            if let id = (item["profile_id"] as? String).flatMap(UUID.init) {
+                ProfileNavigation.show(id, store: store)
             }
         case "open_session":
             let id = item["session_id"] as? String ?? ""

@@ -143,6 +143,9 @@ private struct WindowContent: View {
         .onReceive(NotificationCenter.default.publisher(for: .agentTilesRevealTerminal)) { note in
             if let id = note.object as? UUID { revealFromNotification(id) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .agentTilesSwitchProfile)) { note in
+            if let id = note.object as? UUID { switchFromOutside(id) }
+        }
     }
 
     /// A notification was clicked. Exactly one window acts: the one already showing the terminal's profile,
@@ -154,12 +157,26 @@ private struct WindowContent: View {
             store.focus(id)
             return
         }
-        guard !store.profilesWithOpenWindow.contains(t.profileID) else { return }
-        let open = store.profiles.map(\.id).filter { store.profilesWithOpenWindow.contains($0) }
-        let switcher = store.lastProfileID.flatMap { open.contains($0) ? $0 : nil } ?? open.first
-        guard switcher == context.profileID else { return }
+        guard !store.profilesWithOpenWindow.contains(t.profileID), isSwitcher else { return }
         context.profileID = t.profileID
         store.focus(id)
+    }
+
+    /// The assistant asked to show a profile that has no window of its own (see `ProfileNavigation`): the
+    /// window the user was last in switches to it and comes forward.
+    private func switchFromOutside(_ id: UUID) {
+        guard store.profile(id) != nil, !store.profilesWithOpenWindow.contains(id), isSwitcher else { return }
+        context.profileID = id
+        // Once the scene's value follows the switch, this brings the same window forward.
+        DispatchQueue.main.async { openWindow(value: id) }
+    }
+
+    /// Whether this window is the one that switches profiles for actions from outside any window: the window
+    /// the user was last in, or else the first open one.
+    private var isSwitcher: Bool {
+        let open = store.profiles.map(\.id).filter { store.profilesWithOpenWindow.contains($0) }
+        let switcher = store.lastProfileID.flatMap { open.contains($0) ? $0 : nil } ?? open.first
+        return switcher == context.profileID
     }
 
     private var shownInspectorWidth: CGFloat {

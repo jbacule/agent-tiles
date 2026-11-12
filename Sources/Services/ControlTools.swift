@@ -60,7 +60,7 @@ enum ControlTools {
                  "Bring Agent Tiles forward with this agent's terminal in view.",
                  ["agent_id": string("Agent (from list_agents).")], required: ["agent_id"]),
             tool("show_profile",
-                 "Bring Agent Tiles forward on this profile's window.",
+                 "Bring Agent Tiles forward on this profile: its own window if it has one, otherwise the window the user was last in switches to it.",
                  ["profile_id": string("Profile (from list_profiles).")], required: ["profile_id"]),
             tool("list_sessions",
                  "Past Claude sessions of one project that can be resumed here, newest first: id, title, branch, last activity, and whether it's open now.",
@@ -222,8 +222,7 @@ enum ControlTools {
         guard case .success(let id?) = optionalID(args, "profile_id"), store.profile(id) != nil else {
             return .failure(Failure(message: "profile_id must be a profile id from list_profiles."))
         }
-        NSApplication.shared.activate()
-        store.openProfileWindow?(id)
+        ProfileNavigation.show(id, store: store)
         return .success(["shown": id.uuidString])
     }
 

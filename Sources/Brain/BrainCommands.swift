@@ -11,6 +11,7 @@ struct BrainCommand: Identifiable {
 
     static let all: [BrainCommand] = [
         .init(name: "stats", argument: "[profile]", summary: "Plan usage and tokens for the last 7 days"),
+        .init(name: "profile", argument: "<name>", summary: "Open or switch to a profile"),
         .init(name: "usage", argument: nil, summary: "Plan usage meters for every account"),
         .init(name: "agents", argument: nil, summary: "Agents that are running right now"),
         .init(name: "today", argument: nil, summary: "Ask for a summary of today's work"),
@@ -49,6 +50,8 @@ struct BrainCommand: Identifiable {
         switch command.name {
         case "stats":
             stats(typed: typed, argument: argument, chat: chat, store: store)
+        case "profile":
+            profile(typed: typed, argument: argument, chat: chat, store: store)
         case "usage":
             chat.appendLocal(command: typed, reply: ui(["type": "usage"]))
         case "agents":
@@ -108,6 +111,49 @@ struct BrainCommand: Identifiable {
         chat.appendLocal(command: typed, reply: "Switched this chat's \(kind) to **\(match.title)**.")
     }
 
+    // MARK: Profiles
+
+    /// `/profile personal`: shows that profile the way the profile switcher would (its own window if it has
+    /// one, else the current window switches). Without a name, lists the profiles as buttons.
+    @MainActor
+    private static func profile(typed: String, argument: String, chat: BrainChat, store: AppStore) {
+        guard !argument.isEmpty else {
+            let buttons = store.profiles.map { p -> [String: Any] in
+                ["label": p.name, "action": "show_profile", "profile_id": p.id.uuidString,
+                 "style": p.id == store.lastProfileID ? "primary" : "default"]
+            }
+            chat.appendLocal(command: typed, reply: "Which profile?\n\n" + ui(["type": "buttons", "items": buttons]))
+            return
+        }
+        guard let match = matchProfile(argument, in: store) else {
+            chat.appendLocal(command: typed, reply: "No profile called “\(argument)”. Profiles: \(profileNames(store)).")
+            return
+        }
+        let ownWindow = store.profilesWithOpenWindow.contains(match.id)
+        let current = match.id == store.lastProfileID
+        ProfileNavigation.show(match.id, store: store)
+        let how = current ? "Already on **\(match.name)**."
+            : ownWindow ? "Brought the **\(match.name)** window forward."
+            : store.profilesWithOpenWindow.isEmpty ? "Opened **\(match.name)**."
+            : "Switched the current window to **\(match.name)**."
+        chat.appendLocal(command: typed, reply: how)
+    }
+
+    /// Exact name first, then a name starting with it, then one containing it (case-insensitive).
+    @MainActor
+    private static func matchProfile(_ argument: String, in store: AppStore) -> Profile? {
+        let needle = argument.lowercased()
+        let profiles = store.profiles
+        if let p = profiles.first(where: { $0.name.lowercased() == needle }) { return p }
+        if let p = profiles.first(where: { $0.name.lowercased().hasPrefix(needle) }) { return p }
+        return profiles.first { $0.name.lowercased().contains(needle) }
+    }
+
+    @MainActor
+    private static func profileNames(_ store: AppStore) -> String {
+        store.profiles.map { "`\($0.name.lowercased())`" }.joined(separator: ", ")
+    }
+
     // MARK: Stats
 
     /// `/stats` for every account, `/stats personal` for the account a profile runs on. Rescans the local
@@ -116,13 +162,8 @@ struct BrainCommand: Identifiable {
     private static func stats(typed: String, argument: String, chat: BrainChat, store: AppStore) {
         var profiles = store.profiles
         if !argument.isEmpty {
-            let needle = argument.lowercased()
-            let match = profiles.first { $0.name.lowercased() == needle }
-                ?? profiles.first { $0.name.lowercased().hasPrefix(needle) }
-                ?? profiles.first { $0.name.lowercased().contains(needle) }
-            guard let match else {
-                let names = profiles.map { "`\($0.name.lowercased())`" }.joined(separator: ", ")
-                chat.appendLocal(command: typed, reply: "No profile called “\(argument)”. Profiles: \(names).")
+            guard let match = matchProfile(argument, in: store) else {
+                chat.appendLocal(command: typed, reply: "No profile called “\(argument)”. Profiles: \(profileNames(store)).")
                 return
             }
             profiles = [match]
