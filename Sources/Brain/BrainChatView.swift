@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The Brain chat: header (account and New Chat), the conversation, and a composer.
@@ -7,6 +8,7 @@ struct BrainChatView: View {
     @State private var draft = ""
     @FocusState private var inputFocused: Bool
     @State private var showHistory = false
+    @State private var commandIndex = 0
 
     private static let allProfiles = "all"
 
@@ -111,14 +113,47 @@ struct BrainChatView: View {
     /// The message box (send button inside), with the model and effort chip and the account's usage ring below.
     private var composer: some View {
         VStack(alignment: .trailing, spacing: 6) {
+            if !commands.isEmpty { commandMenu }
             HStack(alignment: .bottom, spacing: 6) {
-                TextField("Ask the assistant…", text: $draft, axis: .vertical)
+                TextField("Ask the assistant, or type / for commands…", text: $draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.fg)
                     .lineLimit(1...8)
                     .focused($inputFocused)
                     .onSubmit(submit)
+                    .onKeyPress(.return, phases: .down) { press in
+                        if press.modifiers.contains(.shift) {
+                            // Shift-Return adds a line at the cursor; Return alone sends.
+                            NSApp.sendAction(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil)
+                            return .handled
+                        }
+                        guard let command = selectedCommand else { return .ignored }
+                        complete(command)
+                        return .handled
+                    }
+                    .onKeyPress(.tab) {
+                        guard let command = selectedCommand else { return .ignored }
+                        complete(command)
+                        return .handled
+                    }
+                    .onKeyPress(.upArrow) {
+                        guard !commands.isEmpty else { return .ignored }
+                        commandIndex = (commandIndex - 1 + commands.count) % commands.count
+                        return .handled
+                    }
+                    .onKeyPress(.downArrow) {
+                        guard !commands.isEmpty else { return .ignored }
+                        commandIndex = (commandIndex + 1) % commands.count
+                        return .handled
+                    }
+                    .onKeyPress(.escape) {
+                        // Esc closes the command menu first; otherwise the panel stops the reply or hides.
+                        guard !commands.isEmpty else { return .ignored }
+                        draft = ""
+                        return .handled
+                    }
+                    .onChange(of: draft) { _, _ in commandIndex = 0 }
                     .padding(.vertical, 7)
                 Button(action: chat.isBusy ? chat.stop : submit) {
                     Image(systemName: chat.isBusy ? "stop.fill" : "arrow.up")
@@ -130,7 +165,7 @@ struct BrainChatView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend && !chat.isBusy)
-                .help(chat.isBusy ? "Stop" : "Send (Return)")
+                .help(chat.isBusy ? "Stop (Esc)" : "Send (Return) · New line (Shift-Return) · Commands (/)")
                 .accessibilityLabel(chat.isBusy ? "Stop" : "Send")
                 .padding(.bottom, 3)
             }
@@ -156,8 +191,46 @@ struct BrainChatView: View {
 
     private func submit() {
         guard canSend else { return }
-        chat.send(draft)
+        let text = draft
         draft = ""
+        if !BrainCommand.run(text, chat: chat, store: store) { chat.send(text) }
+    }
+
+    // MARK: Slash Commands
+
+    private var commands: [BrainCommand] { BrainCommand.suggestions(for: draft) }
+
+    private var selectedCommand: BrainCommand? {
+        let list = commands
+        return list.isEmpty ? nil : list[min(commandIndex, list.count - 1)]
+    }
+
+    /// Return or Tab on a menu row: a command that takes an argument is filled in for typing it; one that
+    /// doesn't, or one already typed in full ("/stats" then Return), runs right away.
+    private func complete(_ command: BrainCommand) {
+        if command.argument != nil && draft.lowercased() != "/\(command.name)" {
+            draft = "/\(command.name) "
+        } else {
+            draft = "/\(command.name)"
+            submit()
+        }
+    }
+
+    private var commandMenu: some View {
+        let list = commands
+        let selected = min(commandIndex, list.count - 1)
+        return VStack(alignment: .leading, spacing: 1) {
+            ForEach(Array(list.enumerated()), id: \.element.id) { index, command in
+                CommandRow(command: command, selected: index == selected) {
+                    complete(command)
+                    inputFocused = true
+                }
+            }
+        }
+        .padding(4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.pane))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
     }
 }
 
@@ -202,6 +275,34 @@ private struct BrainItemRow: View {
                 .font(.system(size: 11)).foregroundStyle(Theme.faint)
                 .frame(maxWidth: .infinity)
         }
+    }
+}
+
+/// "/stats [profile]   Plan usage and tokens for the last 7 days"
+private struct CommandRow: View {
+    let command: BrainCommand
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    Text("/" + command.name).foregroundStyle(Theme.fg)
+                    if let argument = command.argument { Text(argument).foregroundStyle(Theme.faint) }
+                }
+                .font(Theme.monoSmall)
+                .frame(width: 140, alignment: .leading)
+                Text(command.summary).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 5).padding(.horizontal, 8)
+            .hoverRow(hovering, selected: selected)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 

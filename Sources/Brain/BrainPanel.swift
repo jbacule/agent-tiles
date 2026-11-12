@@ -74,8 +74,14 @@ final class BrainPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
-    /// Esc hides the panel.
-    override func cancelOperation(_ sender: Any?) { orderOut(nil) }
+    /// Esc stops a reply in progress (like Claude Code); otherwise it hides the panel.
+    override func cancelOperation(_ sender: Any?) {
+        if BrainChat.shared.isBusy {
+            BrainChat.shared.stop()
+        } else {
+            orderOut(nil)
+        }
+    }
 }
 
 extension Notification.Name {

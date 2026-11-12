@@ -139,6 +139,24 @@ final class BrainChat {
         }
     }
 
+    /// A slash command answered by the app itself: the typed command and its reply, kept in the history but
+    /// never sent to Claude. With `done: false` the reply shows as in progress until `finishLocal`.
+    @discardableResult
+    func appendLocal(command: String, reply: String, done: Bool = true) -> UUID {
+        append(Item(kind: .user, text: command))
+        let item = Item(kind: .assistant, text: reply, done: done)
+        append(item)
+        save()
+        return item.id
+    }
+
+    func finishLocal(_ id: UUID, reply: String) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].text = reply
+        items[i].done = true
+        save()
+    }
+
     /// Stops the current reply. The conversation continues from where it was on the next message.
     func stop() {
         guard isBusy else { return }
