@@ -3,7 +3,8 @@
 # It has its own bundle ID and data folder (~/Library/Application Support/AgentTiles-Dev), so it runs next to
 # the installed Agent Tiles without touching its state, settings or hook events.
 #
-# Usage: scripts/dev.sh [--no-open]
+# Usage: scripts/dev.sh [--no-open | --background]
+#   --background relaunches Dev without bringing it to the front, so typing elsewhere isn't taken over.
 #   The first run copies your profiles and projects (state.json) from the installed app so Dev isn't empty.
 #   To start Dev from a clean slate: rm -rf ~/Library/Application\ Support/AgentTiles-Dev
 set -eu
@@ -35,5 +36,10 @@ if pgrep -f "$APP_NAME.app/Contents/MacOS/" >/dev/null; then
   pkill -f "$APP_NAME.app/Contents/MacOS/" 2>/dev/null || true
 fi
 
-open "$APP"
-echo "Launched $APP_NAME."
+if [ "${1-}" = "--background" ]; then
+  open -g "$APP"
+  echo "Launched $APP_NAME in the background."
+else
+  open "$APP"
+  echo "Launched $APP_NAME."
+fi

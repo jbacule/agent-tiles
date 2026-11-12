@@ -1,14 +1,17 @@
 import Foundation
 import Observation
 
-/// The Brain chat: one conversation with a Claude Code process that can see and steer every profile, project and
-/// agent (through the app's own MCP tools) and search the Session Brain.
+/// Agent Tiles Assistant: conversations with a Claude Code process that can see and steer every profile, project
+/// and agent (through the app's own MCP tools) and search the Session Brain.
 ///
-/// Runs `claude -p` in stream-json mode in `<support folder>/brain-chat/`, on the Claude account of the profile
-/// picked in the chat header. The process stays alive between messages and is resumed (`--resume`) after the app
-/// restarts. The header's scope is All Profiles (the default: runs on the account the `claude` command uses) or
-/// one profile (runs on that profile's account and focuses on it). Its own notes about the user live in `brain-chat/memory/`, which it may edit; everything else it may
-/// only read. Messages are kept in `brain-chat/history.json`.
+/// Runs `claude -p` in stream-json mode in `<support folder>/brain-chat/`. The process stays alive between messages
+/// and is resumed (`--resume`) after a restart or when an older conversation is reopened. Each conversation has a
+/// scope: All Profiles (runs on the account the `claude` command uses) or one profile (runs on that profile's
+/// account and focuses on it). Its own notes about the user live in `brain-chat/memory/`, which it may edit;
+/// everything else it may only read.
+///
+/// Conversations are saved one file each in `brain-chat/conversations/<id>.json`, with a small `index.json` of
+/// titles and search text, so the history list stays quick however long it gets.
 @MainActor
 @Observable
 final class BrainChat {
@@ -23,10 +26,33 @@ final class BrainChat {
         var failed = false
     }
 
+    /// A saved conversation as listed in the history.
+    struct Conversation: Identifiable, Codable, Equatable {
+        var id: UUID
+        var title: String
+        /// The user renamed it; the title no longer follows the first message.
+        var renamed = false
+        var scopeProfileID: UUID?
+        var sessionID: String?
+        var created: Date
+        var updated: Date
+        /// Lowercased text of the user's messages (capped), for search.
+        var searchText: String
+    }
+
+    private struct ConversationFile: Codable {
+        var conversation: Conversation
+        var items: [Item]
+    }
+
     private(set) var items: [Item] = []
     private(set) var isBusy = false
-    /// nil is All Profiles; otherwise the one profile the chat focuses on and whose account it runs on.
+    /// The open conversation's scope: nil is All Profiles; otherwise the one profile it focuses on and whose
+    /// account it runs on.
     private(set) var scopeProfileID: UUID?
+    /// Saved conversations, most recently used first.
+    private(set) var conversations: [Conversation] = []
+    private(set) var currentID = UUID()
 
     @ObservationIgnored weak var store: AppStore?
     @ObservationIgnored private var sessionID: String?
@@ -38,39 +64,46 @@ final class BrainChat {
     @ObservationIgnored private var toolItems: [String: UUID] = [:]
 
     static var folder: URL { AppPaths.supportDirectory.appendingPathComponent("brain-chat", isDirectory: true) }
-    private static var historyURL: URL { folder.appendingPathComponent("history.json") }
+    private static var conversationsFolder: URL { folder.appendingPathComponent("conversations", isDirectory: true) }
+    private static var indexURL: URL { conversationsFolder.appendingPathComponent("index.json") }
+    private static func fileURL(_ id: UUID) -> URL { conversationsFolder.appendingPathComponent("\(id.uuidString).json") }
+    /// Scope for new conversations: the last one picked.
     private static let scopeKey = "brain.chat.scope"
-    private static let sessionKey = "brain.chat.sessionID"
+    private static let currentKey = "brain.chat.current"
     private static let serverName = "agent-tiles"
+    private static let titleLength = 60
+    private static let searchLength = 4000
 
     private init() {
         scopeProfileID = UserDefaults.standard.string(forKey: Self.scopeKey).flatMap(UUID.init)
-        sessionID = UserDefaults.standard.string(forKey: Self.sessionKey)
-        if let data = try? Data(contentsOf: Self.historyURL),
-           let saved = try? JSONDecoder().decode([Item].self, from: data) {
-            items = saved.map { var i = $0; i.done = true; return i }
+        conversations = Self.loadIndex()
+        migrateSingleHistory()
+        if let id = UserDefaults.standard.string(forKey: Self.currentKey).flatMap(UUID.init),
+           conversations.contains(where: { $0.id == id }) {
+            load(id)
         }
     }
 
-    // MARK: Account
+    // MARK: Scope
 
     /// The scope's profile if it still exists; nil means All Profiles.
     func scope(in store: AppStore) -> UUID? {
         scopeProfileID.flatMap { store.profile($0) != nil ? $0 : nil }
     }
 
+    /// A conversation belongs to one account and focus, so picking another scope starts a new conversation
+    /// (the current one stays in the history).
     func selectScope(_ id: UUID?) {
-        let before = store.flatMap { scope(in: $0) }
-        scopeProfileID = id
         UserDefaults.standard.set(id?.uuidString, forKey: Self.scopeKey)
+        let before = store.flatMap { scope(in: $0) }
         guard before != id else { return }
-        // A conversation belongs to one account and focus, so switching starts a new one.
-        endProcess()
-        setSession(nil)
-        if !items.isEmpty {
-            let name = id.flatMap { store?.profile($0)?.name }
-            append(Item(kind: .note, text: name.map { "New conversation focused on \($0)" } ?? "New conversation across all profiles"))
-            save()
+        if items.isEmpty {
+            endProcess()
+            isBusy = false
+            scopeProfileID = id
+            sessionID = nil
+        } else {
+            newConversation()
         }
     }
 
@@ -81,6 +114,7 @@ final class BrainChat {
         guard !text.isEmpty, !isBusy else { return }
         append(Item(kind: .user, text: text))
         isBusy = true
+        save()
         guard ensureProcess() else {
             isBusy = false
             save()
@@ -103,12 +137,59 @@ final class BrainChat {
         save()
     }
 
+    /// Starts an empty conversation with the last-picked scope. It's saved once it has a message.
     func newConversation() {
-        endProcess()
-        setSession(nil)
+        leaveCurrent()
+        currentID = UUID()
         items = []
-        isBusy = false
+        sessionID = nil
+        scopeProfileID = UserDefaults.standard.string(forKey: Self.scopeKey).flatMap(UUID.init)
+        UserDefaults.standard.removeObject(forKey: Self.currentKey)
+    }
+
+    /// Reopens a saved conversation. The next message resumes its Claude session on its own account.
+    func open(_ id: UUID) {
+        guard id != currentID, conversations.contains(where: { $0.id == id }) else { return }
+        leaveCurrent()
+        load(id)
+    }
+
+    func rename(_ id: UUID, to title: String) {
+        let clean = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !clean.isEmpty, let i = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[i].title = clean
+        conversations[i].renamed = true
+        if var file = Self.readFile(id) {
+            file.conversation = conversations[i]
+            Self.write(file)
+        }
+        saveIndex()
+    }
+
+    /// Removes a conversation from the history. Its Claude transcript stays in the account folder.
+    func delete(_ id: UUID) {
+        if id == currentID { newConversation() }
+        conversations.removeAll { $0.id == id }
+        try? FileManager.default.removeItem(at: Self.fileURL(id))
+        saveIndex()
+    }
+
+    var currentTitle: String? { conversations.first { $0.id == currentID }?.title }
+
+    private func leaveCurrent() {
+        endProcess()
+        if isBusy { finishTurn() }
         save()
+    }
+
+    private func load(_ id: UUID) {
+        guard let file = Self.readFile(id) else { return }
+        currentID = id
+        items = file.items.map { var i = $0; i.done = true; return i }
+        sessionID = file.conversation.sessionID
+        scopeProfileID = file.conversation.scopeProfileID
+        isBusy = false
+        UserDefaults.standard.set(id.uuidString, forKey: Self.currentKey)
     }
 
     // MARK: Process
@@ -161,8 +242,14 @@ final class BrainChat {
         p.standardError = stderr
 
         // Main queue, not a Task per line: events must be handled in order.
-        let reader = LineReader { [weak self] line in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.handle(line) } }
+        // Lines from a process that was since replaced (another conversation opened) are dropped.
+        let reader = LineReader { [weak self, weak p] line in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, let p, self.process === p else { return }
+                    self.handle(line)
+                }
+            }
         }
         stdout.fileHandleForReading.readabilityHandler = { h in reader.feed(h.availableData) }
         stderr.fileHandleForReading.readabilityHandler = { [weak self] h in
@@ -324,15 +411,87 @@ final class BrainChat {
 
     private func setSession(_ id: String?) {
         sessionID = id
-        UserDefaults.standard.set(id, forKey: Self.sessionKey)
     }
 
+    // MARK: Storage
+
+    /// Writes the open conversation (once it has a message) and its index entry.
     private func save() {
-        let recent = Array(items.suffix(400))
-        guard let data = try? JSONEncoder().encode(recent) else { return }
-        try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-        try? data.write(to: Self.historyURL, options: .atomic)
+        guard items.contains(where: { $0.kind == .user }) else { return }
+        let now = Date()
+        var conversation = conversations.first { $0.id == currentID }
+            ?? Conversation(id: currentID, title: "", scopeProfileID: scopeProfileID, created: now, updated: now,
+                            searchText: "")
+        let userText = items.filter { $0.kind == .user }.map(\.text)
+        if !conversation.renamed, let first = userText.first {
+            let line = first.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            conversation.title = line.count > Self.titleLength ? String(line.prefix(Self.titleLength - 1)) + "…" : line
+        }
+        conversation.scopeProfileID = scopeProfileID
+        conversation.sessionID = sessionID
+        conversation.updated = now
+        conversation.searchText = String(userText.joined(separator: " ").lowercased().prefix(Self.searchLength))
+
+        conversations.removeAll { $0.id == currentID }
+        conversations.insert(conversation, at: 0)
+        Self.write(ConversationFile(conversation: conversation, items: Array(items.suffix(400))))
+        saveIndex()
+        UserDefaults.standard.set(currentID.uuidString, forKey: Self.currentKey)
     }
+
+    private func saveIndex() {
+        try? FileManager.default.createDirectory(at: Self.conversationsFolder, withIntermediateDirectories: true)
+        guard let data = try? Self.encoder.encode(conversations) else { return }
+        try? data.write(to: Self.indexURL, options: .atomic)
+    }
+
+    private static func loadIndex() -> [Conversation] {
+        if let data = try? Data(contentsOf: indexURL), let list = try? decoder.decode([Conversation].self, from: data) {
+            return list.sorted { $0.updated > $1.updated }
+        }
+        // No index (first run, or it was lost): rebuild it from the conversation files.
+        let files = (try? FileManager.default.contentsOfDirectory(at: conversationsFolder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" && $0.lastPathComponent != "index.json" }
+            .compactMap { url in (try? Data(contentsOf: url)).flatMap { try? decoder.decode(ConversationFile.self, from: $0) } }
+            .map(\.conversation)
+            .sorted { $0.updated > $1.updated }
+    }
+
+    private static func readFile(_ id: UUID) -> ConversationFile? {
+        (try? Data(contentsOf: fileURL(id))).flatMap { try? decoder.decode(ConversationFile.self, from: $0) }
+    }
+
+    private static func write(_ file: ConversationFile) {
+        try? FileManager.default.createDirectory(at: conversationsFolder, withIntermediateDirectories: true)
+        guard let data = try? encoder.encode(file) else { return }
+        try? data.write(to: fileURL(file.conversation.id), options: .atomic)
+    }
+
+    /// Before history existed there was one conversation in `history.json`; it becomes the first saved one.
+    private func migrateSingleHistory() {
+        let old = Self.folder.appendingPathComponent("history.json")
+        guard let data = try? Data(contentsOf: old),
+              let saved = try? JSONDecoder().decode([Item].self, from: data) else { return }
+        if !saved.isEmpty {
+            currentID = UUID()
+            items = saved.map { var i = $0; i.done = true; return i }
+            sessionID = UserDefaults.standard.string(forKey: "brain.chat.sessionID")
+            save()
+        }
+        try? FileManager.default.removeItem(at: old)
+        UserDefaults.standard.removeObject(forKey: "brain.chat.sessionID")
+    }
+
+    private static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+    private static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }()
 
     /// Housekeeping steps that aren't worth a row.
     private static let hiddenTools: Set<String> = ["ToolSearch", "TodoWrite"]

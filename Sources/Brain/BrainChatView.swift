@@ -6,6 +6,7 @@ struct BrainChatView: View {
     @State private var chat = BrainChat.shared
     @State private var draft = ""
     @FocusState private var inputFocused: Bool
+    @State private var showHistory = false
 
     private static let allProfiles = "all"
 
@@ -42,6 +43,16 @@ struct BrainChatView: View {
             }
             .frame(width: 140)
             .help("All Profiles runs on your default Claude account. A profile focuses the chat on it and runs on its account.")
+            SidebarIconButton(systemImage: "clock.arrow.circlepath", help: "Chat history", size: 24,
+                              isOn: showHistory) {
+                showHistory.toggle()
+            }
+            .themedPopup(isPresented: $showHistory, alignment: .trailing) {
+                BrainHistoryList(chat: chat, store: store) {
+                    showHistory = false
+                    inputFocused = true
+                }
+            }
             SidebarIconButton(systemImage: "square.and.pencil", help: "New chat", size: 24) {
                 chat.newConversation()
                 inputFocused = true

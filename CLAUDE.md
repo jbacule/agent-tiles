@@ -24,6 +24,6 @@ Every surface uses the app's own dark-first look, never stock macOS chrome. Befo
 ## Workflow
 
 - Edit `project.yml`, not the generated `.xcodeproj`, then run `xcodegen generate`.
-- The user runs the installed app (`/Applications/Agent Tiles.app`, Release) while developing. To try a change, run `scripts/dev.sh`: it builds and relaunches **Agent Tiles Dev**, which has its own bundle ID and data. Never quit, kill or relaunch the installed app, and never launch a Release build from the build folder. `scripts/install.sh` updates the installed app; only the user runs it, or you run it when they ask.
+- The user runs the installed app (`/Applications/Agent Tiles.app`, Release) while developing. To try a change, run `scripts/dev.sh`: it builds and relaunches **Agent Tiles Dev**, which has its own bundle ID and data. Use `scripts/dev.sh --background` when the user may be typing: it relaunches Dev without taking focus. Never quit, kill or relaunch the installed app, and never launch a Release build from the build folder. `scripts/install.sh` updates the installed app; only the user runs it, or you run it when they ask.
 - The app icon is drawn by `scripts/make-icon.swift`. Re-run it after changing the design.
 - Commit and push finished changes to `main` without asking, but stage only that change's files. Other sessions often have work in progress in this repo.
