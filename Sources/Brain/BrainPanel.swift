@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Agent Tiles Assistant's window: one floating panel for the whole app. Opening it from any profile window or
+/// Agent Tiles Assistant's window: one panel for the whole app. Opening it from any profile window or
 /// the shortcut brings it to the desktop (Space) you're on, over full-screen windows too.
 @MainActor
 final class BrainPanel: NSPanel {
@@ -33,8 +33,9 @@ final class BrainPanel: NSPanel {
         panel.title = "Agent Tiles Assistant"
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
-        panel.isFloatingPanel = true
-        panel.level = .floating
+        // A normal window: Settings and profile windows can come in front of it.
+        panel.isFloatingPanel = false
+        panel.level = .normal
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = false
         panel.isReleasedWhenClosed = false

@@ -34,6 +34,12 @@ final class BrainChat {
         var renamed = false
         var scopeProfileID: UUID?
         var sessionID: String?
+        /// Model and effort ("" is the account's own default); nil in chats saved before these existed.
+        var model: String?
+        var effort: String?
+        /// Account folder the chat's Claude session lives in, fixed once it starts (a session can only be
+        /// resumed on its own account).
+        var accountPath: String?
         var created: Date
         var updated: Date
         /// Lowercased text of the user's messages (capped), for search.
@@ -53,6 +59,10 @@ final class BrainChat {
     /// Saved conversations, most recently used first.
     private(set) var conversations: [Conversation] = []
     private(set) var currentID = UUID()
+    /// The open chat's model and effort ("" is the account's own default).
+    private(set) var model = AssistantSettings.model
+    private(set) var effort = AssistantSettings.effort
+    @ObservationIgnored private var accountPath: String?
 
     @ObservationIgnored weak var store: AppStore?
     @ObservationIgnored private var sessionID: String?
@@ -102,6 +112,7 @@ final class BrainChat {
             isBusy = false
             scopeProfileID = id
             sessionID = nil
+            accountPath = nil
         } else {
             newConversation()
         }
@@ -143,6 +154,9 @@ final class BrainChat {
         currentID = UUID()
         items = []
         sessionID = nil
+        accountPath = nil
+        model = AssistantSettings.model
+        effort = AssistantSettings.effort
         scopeProfileID = UserDefaults.standard.string(forKey: Self.scopeKey).flatMap(UUID.init)
         UserDefaults.standard.removeObject(forKey: Self.currentKey)
     }
@@ -152,6 +166,21 @@ final class BrainChat {
         guard id != currentID, conversations.contains(where: { $0.id == id }) else { return }
         leaveCurrent()
         load(id)
+    }
+
+    /// Changes the open chat's model or effort. The next message resumes the same session with it.
+    func setModel(_ value: String) {
+        guard value != model, !isBusy else { return }
+        model = value
+        endProcess()
+        save()
+    }
+
+    func setEffort(_ value: String) {
+        guard value != effort, !isBusy else { return }
+        effort = value
+        endProcess()
+        save()
     }
 
     func rename(_ id: UUID, to title: String) {
@@ -174,6 +203,13 @@ final class BrainChat {
         saveIndex()
     }
 
+    /// The account folder the open chat runs on (or will, once it starts).
+    func accountDirectory(in store: AppStore) -> URL {
+        accountPath.map { ClaudeAccounts.resolve($0) }
+            ?? scope(in: store).map { store.claudeDirectory(forProfile: $0) }
+            ?? AssistantSettings.accountDirectory
+    }
+
     var currentTitle: String? { conversations.first { $0.id == currentID }?.title }
 
     private func leaveCurrent() {
@@ -188,6 +224,9 @@ final class BrainChat {
         items = file.items.map { var i = $0; i.done = true; return i }
         sessionID = file.conversation.sessionID
         scopeProfileID = file.conversation.scopeProfileID
+        accountPath = file.conversation.accountPath
+        model = file.conversation.model ?? AssistantSettings.model
+        effort = file.conversation.effort ?? AssistantSettings.effort
         isBusy = false
         UserDefaults.standard.set(id.uuidString, forKey: Self.currentKey)
     }
@@ -219,6 +258,8 @@ final class BrainChat {
                      "Focus: the \"\(scoped.name)\" profile (profile_id \(scoped.id.uuidString)). Pass this profile_id to "
                         + "tools that take one, and in history tools use its account. Look at other profiles only when asked."]
         }
+        if !model.isEmpty { args += ["--model", model] }
+        if !effort.isEmpty { args += ["--effort", effort] }
         if let sessionID { args += ["--resume", sessionID] }
 
         let p = Process()
@@ -229,7 +270,11 @@ final class BrainChat {
         env["CLAUDE_CONFIG_DIR"] = nil
         env["AGENT_TILES_APP"] = nil
         env["AGENT_TILES_TERMINAL"] = nil
-        let dir = scoped.map { store.claudeDirectory(forProfile: $0.id) } ?? ClaudeAccounts.commandDirectory
+        // A started chat stays on its account; a new one takes its profile's account, or Settings → Assistant's.
+        let dir = accountPath.map { ClaudeAccounts.resolve($0) }
+            ?? scoped.map { store.claudeDirectory(forProfile: $0.id) }
+            ?? AssistantSettings.accountDirectory
+        accountPath = ClaudeAccounts.displayPath(dir)
         if let value = ClaudeAccounts.environmentValue(for: dir) { env["CLAUDE_CONFIG_DIR"] = value }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         env["PATH"] = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", env["PATH"] ?? "/usr/bin:/bin"]
@@ -429,6 +474,9 @@ final class BrainChat {
         }
         conversation.scopeProfileID = scopeProfileID
         conversation.sessionID = sessionID
+        conversation.model = model
+        conversation.effort = effort
+        conversation.accountPath = accountPath
         conversation.updated = now
         conversation.searchText = String(userText.joined(separator: " ").lowercased().prefix(Self.searchLength))
 

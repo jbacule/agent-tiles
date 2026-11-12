@@ -108,33 +108,46 @@ struct BrainChatView: View {
 
     // MARK: Composer
 
+    /// The message box (send button inside), with the model and effort chip and the account's usage ring below.
     private var composer: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField("Ask the assistant…", text: $draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.fg)
-                .lineLimit(1...8)
-                .focused($inputFocused)
-                .onSubmit(submit)
-                .padding(.vertical, 8).padding(.horizontal, 10)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.pane))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(inputFocused ? Theme.line2 : Theme.line))
-            Button(action: chat.isBusy ? chat.stop : submit) {
-                Image(systemName: chat.isBusy ? "stop.fill" : "arrow.up")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(canSend || chat.isBusy ? Theme.accentInk : Theme.faint)
-                    .frame(width: 32, height: 32)
-                    .background(RoundedRectangle(cornerRadius: 8)
-                        .fill(canSend || chat.isBusy ? Theme.accent : Theme.raise))
-                    .contentShape(Rectangle())
+        VStack(alignment: .trailing, spacing: 6) {
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField("Ask the assistant…", text: $draft, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.fg)
+                    .lineLimit(1...8)
+                    .focused($inputFocused)
+                    .onSubmit(submit)
+                    .padding(.vertical, 7)
+                Button(action: chat.isBusy ? chat.stop : submit) {
+                    Image(systemName: chat.isBusy ? "stop.fill" : "arrow.up")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(canSend || chat.isBusy ? Theme.accentInk : Theme.faint)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(canSend || chat.isBusy ? Theme.accent : Theme.raise))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSend && !chat.isBusy)
+                .help(chat.isBusy ? "Stop" : "Send (Return)")
+                .accessibilityLabel(chat.isBusy ? "Stop" : "Send")
+                .padding(.bottom, 3)
             }
-            .buttonStyle(.plain)
-            .disabled(!canSend && !chat.isBusy)
-            .help(chat.isBusy ? "Stop" : "Send (Return)")
-            .accessibilityLabel(chat.isBusy ? "Stop" : "Send")
+            .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.pane))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(inputFocused ? Theme.line2 : Theme.line))
+            .contentShape(Rectangle())
+            .onTapGesture { inputFocused = true }
+
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                ModelEffortChip(chat: chat)
+                UsageRing(directory: chat.accountDirectory(in: store))
+            }
+            .padding(.horizontal, 4)
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
         .background(Theme.panel)
         .overlay(alignment: .top) { Theme.line.frame(height: 1) }
     }
@@ -218,5 +231,76 @@ private struct SuggestionChip: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+    }
+}
+
+/// "Sonnet 5.5  Medium": the chat's model (bright) and effort (muted). Opens a picker for both.
+private struct ModelEffortChip: View {
+    let chat: BrainChat
+    @State private var open = false
+    @State private var hovering = false
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: 5) {
+                Text(AssistantSettings.modelTitle(chat.model)).foregroundStyle(hovering ? Theme.fg : Theme.muted)
+                Text(AssistantSettings.effortTitle(chat.effort)).foregroundStyle(Theme.faint)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Theme.faint)
+            }
+            .font(.system(size: 11.5))
+            .padding(.horizontal, 6).frame(height: 22)
+            .background(RoundedRectangle(cornerRadius: 5).fill(hovering || open ? Theme.raise : ThemeColor.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .disabled(chat.isBusy)
+        .help(chat.isBusy ? "Change after this reply" : "Model and effort for this chat")
+        .themedPopup(isPresented: $open, alignment: .trailing) {
+            VStack(alignment: .leading, spacing: 0) {
+                SectionLabel(title: "Model").padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 3)
+                ForEach(AssistantSettings.models, id: \.value) { option in
+                    ThemedMenuRow(item: .button(option.title, checked: chat.model == option.value) {}, showsCheck: true) {
+                        chat.setModel(option.value)
+                    }
+                }
+                MenuDivider()
+                SectionLabel(title: "Effort").padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 3)
+                ForEach(AssistantSettings.efforts, id: \.value) { option in
+                    ThemedMenuRow(item: .button(option.title, checked: chat.effort == option.value) {}, showsCheck: true) {
+                        chat.setEffort(option.value)
+                    }
+                }
+            }
+            .frame(width: 200)
+        }
+    }
+}
+
+/// The chat account's 5-hour usage as a small ring; hover for the numbers.
+private struct UsageRing: View {
+    let directory: URL
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        let status = store.usage[directory.standardizedFileURL.path]
+        let usage: (five: Double, week: Double)? = {
+            if case .loaded(let u)? = status { return (u.fiveHourPercent, u.weeklyPercent) }
+            return nil
+        }()
+        let percent = min(100, max(0, usage?.five ?? 0))
+        let color = percent >= 90 ? Theme.error : percent >= 75 ? Theme.attention : Theme.accent
+        ZStack {
+            Circle().stroke(Theme.raise, lineWidth: 2.5)
+            Circle().trim(from: 0, to: percent / 100)
+                .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 14, height: 14)
+        .padding(4)
+        .contentShape(Rectangle())
+        .help(usage.map { "\(ClaudeAccounts.displayPath(directory)): 5-hour \(Int($0.five.rounded()))% · Weekly \(Int($0.week.rounded()))%" }
+              ?? "\(ClaudeAccounts.displayPath(directory)): usage not loaded yet")
+        .accessibilityLabel(usage.map { "Usage, 5-hour \(Int($0.five.rounded())) percent" } ?? "Usage not loaded")
     }
 }
