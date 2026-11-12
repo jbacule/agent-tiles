@@ -83,8 +83,6 @@ enum MenuBarIcon {
 // MARK: - Dropdown
 
 private struct MenuBarPanel: View {
-    /// The dropdown's tabs; the last one used opens next time.
-    @AppStorage("menuBar.tab") private var tab = "agents"
     @Environment(AppStore.self) private var store
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
@@ -103,45 +101,7 @@ private struct MenuBarPanel: View {
 
         VStack(alignment: .leading, spacing: 0) {
             header(waiting: waiting.count, working: working.count)
-            tabs
-            if tab == "assistant" {
-                Theme.line.frame(height: 1)
-                BrainChatView(compact: true) {
-                    dismiss()
-                    BrainPanel.show(store: store)
-                }
-                .frame(width: 420, height: 520)
-            } else {
-                agentsTab(waiting: waiting, working: working, finished: finished)
-            }
-        }
-        .frame(width: tab == "assistant" ? 420 : 330)
-        .background(Theme.raise)
-    }
 
-    private var tabs: some View {
-        HStack(spacing: 2) {
-            ForEach([("agents", "Agents"), ("assistant", "Assistant")], id: \.0) { key, title in
-                Button { tab = key } label: {
-                    Text(title)
-                        .font(.system(size: 12, weight: tab == key ? .semibold : .regular))
-                        .foregroundStyle(tab == key ? Theme.fg : Theme.muted)
-                        .frame(maxWidth: .infinity).frame(height: 24)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(tab == key ? Theme.pane : ThemeColor.clear))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.panel))
-        .padding(.horizontal, 10).padding(.bottom, 8)
-    }
-
-    @ViewBuilder
-    private func agentsTab(waiting: [TerminalSession], working: [TerminalSession],
-                           finished: [TerminalSession]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
             if waiting.isEmpty && working.isEmpty && finished.isEmpty {
                 Text("No agents need you, and none are working.")
                     .font(.system(size: 12))
@@ -171,6 +131,9 @@ private struct MenuBarPanel: View {
                     showWindow(project.profileID)
                 })
                 footerRow(.button("Open Agent Tiles", icon: "macwindow") { showWindow(nil) })
+                footerRow(.button("Assistant", icon: "brain", shortcut: .toggleBrain) {
+                    BrainPanel.show(store: store)
+                })
                 footerRow(.button("Settings…", icon: "gearshape") {
                     NSApplication.shared.activate()
                     openSettings()
@@ -178,6 +141,8 @@ private struct MenuBarPanel: View {
             }
             .padding(.horizontal, 4).padding(.bottom, 4)
         }
+        .frame(width: 330)
+        .background(Theme.raise)
     }
 
     // MARK: Sections

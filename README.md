@@ -20,7 +20,7 @@ Each profile can have its own window (⌥-click a profile in the switcher, or **
 
 ## Agent Tiles Assistant
 
-A chat for the whole app: the brain button in the sidebar or ⌘B opens it as a floating window, and the Assistant tab of the Agent Tiles menu bar dropdown has it built in. The window opens on whatever desktop you're on. It can see and steer every profile, project and agent, search every past session in every Claude account, and keep notes on how you work. Replies can include tables, charts, stat tiles, session and agent cards and action buttons. It runs `claude` on your own account (All Profiles, or one profile's account). Its session digests are kept on this Mac in `~/Library/Application Support/AgentTiles/brain/` (Settings ▸ General ▸ Session Brain).
+A chat for the whole app: the brain button in the sidebar, ⌘B, or Assistant in the Agent Tiles menu bar dropdown opens it in a floating window, on whatever desktop you're on. It can see and steer every profile, project and agent, search every past session in every Claude account, and keep notes on how you work. Replies can include tables, charts, stat tiles, session and agent cards and action buttons. It runs `claude` on your own account (All Profiles, or one profile's account). Its session digests are kept on this Mac in `~/Library/Application Support/AgentTiles/brain/` (Settings ▸ General ▸ Session Brain).
 
 ## Control via MCP
 
