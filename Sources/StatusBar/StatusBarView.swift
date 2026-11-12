@@ -57,7 +57,7 @@ struct UsageMeter: View {
         let value = Int(min(100, max(0, percent)).rounded())
         let color = value >= 90 ? Theme.error : value >= 75 ? Theme.attention : Theme.accent
         HStack(spacing: 6) {
-            Text(label)
+            Text(label).fixedSize()   // Never "5-h…": spare room goes to the percentage instead.
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 3).fill(Theme.raise)
                 RoundedRectangle(cornerRadius: 3).fill(color)
