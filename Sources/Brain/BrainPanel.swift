@@ -7,19 +7,23 @@ import SwiftUI
 final class BrainPanel: NSPanel {
     private static var shared: BrainPanel?
 
-    /// Shows the panel, or hides it when it's already in front.
-    static func toggle(store: AppStore) {
+    /// Shows the panel, or hides it when it's already in front. With `anchor` (a menu bar icon's screen frame)
+    /// it drops down right under it.
+    static func toggle(store: AppStore, below anchor: NSRect? = nil) {
         if let panel = shared, panel.isVisible, panel.isKeyWindow {
             panel.orderOut(nil)
         } else {
-            show(store: store)
+            show(store: store, below: anchor)
         }
     }
 
-    static func show(store: AppStore) {
+    static func show(store: AppStore, below anchor: NSRect? = nil) {
         let panel = shared ?? make(store: store)
         shared = panel
         NSApplication.shared.activate()
+        if let anchor {
+            panel.setFrameTopLeftPoint(NSPoint(x: anchor.midX - panel.frame.width / 2, y: anchor.minY - 6))
+        }
         panel.fitOnScreen()
         panel.makeKeyAndOrderFront(nil)
         NotificationCenter.default.post(name: .agentTilesBrainFocusInput, object: nil)
@@ -30,7 +34,7 @@ final class BrainPanel: NSPanel {
         let panel = BrainPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 640),
                                styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                                backing: .buffered, defer: false)
-        panel.title = "Brain"
+        panel.title = "Agent Tiles Assistant"
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isFloatingPanel = true
@@ -106,7 +110,7 @@ struct BrainButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help("Brain chat" + ShortcutStore.shared.hint(.toggleBrain))
-        .accessibilityLabel("Brain Chat")
+        .help("Agent Tiles Assistant" + ShortcutStore.shared.hint(.toggleBrain))
+        .accessibilityLabel("Agent Tiles Assistant")
     }
 }

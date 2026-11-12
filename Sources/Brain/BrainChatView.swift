@@ -33,7 +33,7 @@ struct BrainChatView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Image(systemName: "brain").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.accent)
-            Text("Brain").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.fg)
+            Text("Agent Tiles Assistant").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.fg)
             Spacer(minLength: 8)
             ThemedDropdown(selection: chat.scope(in: store)?.uuidString ?? Self.allProfiles,
                            options: [.init(value: Self.allProfiles, title: "All Profiles"), .divider]
@@ -99,7 +99,7 @@ struct BrainChatView: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("Ask your brain…", text: $draft, axis: .vertical)
+            TextField("Ask the assistant…", text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.fg)

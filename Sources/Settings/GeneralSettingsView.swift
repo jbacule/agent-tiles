@@ -7,6 +7,7 @@ struct GeneralSettingsView: View {
     @State private var mcpEnabled = ControlServer.isEnabled
     @State private var copied = false
     @State private var brainEnabled = SessionBrain.isEnabled
+    @State private var brainMenuBar = BrainStatusItem.isEnabled
     @State private var brainStatus = GeneralSettingsView.brainStatusText()
 
     var body: some View {
@@ -37,6 +38,16 @@ struct GeneralSettingsView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Theme.pane))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
 
+                SectionLabel(title: "Agent Tiles Assistant")
+                    .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 4)
+                SettingsSwitchRow(
+                    title: "Show the Assistant in the Menu Bar",
+                    detail: "An icon in the menu bar opens the assistant right under it, on whatever desktop "
+                        + "you're on. The sidebar button and keyboard shortcut work either way.",
+                    dot: nil, isOn: $brainMenuBar)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.pane))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
+
                 SectionLabel(title: "Session Brain")
                     .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 4)
                 VStack(alignment: .leading, spacing: 0) {
@@ -54,6 +65,7 @@ struct GeneralSettingsView: View {
             .padding(.horizontal, 20).padding(.bottom, 16)
         }
         .onChange(of: brainEnabled) { _, on in SessionBrain.isEnabled = on }
+        .onChange(of: brainMenuBar) { _, on in BrainStatusItem.isEnabled = on }
         .onReceive(NotificationCenter.default.publisher(for: .agentTilesBrainUpdated)) { _ in
             brainStatus = Self.brainStatusText()
         }

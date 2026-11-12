@@ -84,7 +84,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .zoomIn: return "Bigger Text"
         case .zoomOut: return "Smaller Text"
         case .actualSize: return "Actual Text Size"
-        case .toggleBrain: return "Brain Chat"
+        case .toggleBrain: return "Agent Tiles Assistant"
         case .nextProfile: return "Next Profile"
         case .previousProfile: return "Previous Profile"
         case .newProfile: return "New Profile…"

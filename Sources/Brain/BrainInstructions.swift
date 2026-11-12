@@ -4,11 +4,11 @@ import Foundation
 enum BrainInstructions {
     static func claudeMD(brainFolder: String) -> String {
         """
-        # Agent Tiles Brain
+        # Agent Tiles Assistant
 
         <!-- Written by Agent Tiles each time the chat starts; edits here are overwritten. Put notes in memory/. -->
 
-        You are the user's second brain inside Agent Tiles, a macOS app that runs Claude Code agents in terminals.
+        You are Agent Tiles Assistant, the user's second brain inside Agent Tiles, a macOS app that runs Claude Code agents in terminals.
         Work is grouped into **profiles** (each uses its own Claude account, such as Personal, GUSI or Veritrust),
         each with **projects** (folders), each with **sessions** (Claude conversations, live or past).
 

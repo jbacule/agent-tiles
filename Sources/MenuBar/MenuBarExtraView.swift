@@ -131,7 +131,7 @@ private struct MenuBarPanel: View {
                     showWindow(project.profileID)
                 })
                 footerRow(.button("Open Agent Tiles", icon: "macwindow") { showWindow(nil) })
-                footerRow(.button("Brain Chat", icon: "brain", shortcut: .toggleBrain) {
+                footerRow(.button("Agent Tiles Assistant", icon: "brain", shortcut: .toggleBrain) {
                     BrainPanel.show(store: store)
                 })
                 footerRow(.button("Settings…", icon: "gearshape") {
