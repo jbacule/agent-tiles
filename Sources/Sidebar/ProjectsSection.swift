@@ -14,6 +14,13 @@ struct ProjectsSection: View {
             HStack(spacing: 6) {
                 SectionLabel(title: "Projects")
                 Spacer(minLength: 0)
+                if projects.count > 1 {
+                    let current = store.profile(context.profileID)?.projectSort ?? .manual
+                    ThemedMenu(alignment: .trailing, items: { sortItems(current: current) }) {
+                        IconMenuLabel(systemImage: "arrow.up.arrow.down",
+                                      help: "Sort projects (\(current.title.lowercased()))")
+                    }
+                }
                 SidebarIconButton(systemImage: "folder.badge.plus", help: "Add folder", action: onAddFolder)
             }
             .padding(.leading, 12).padding(.trailing, 10).padding(.top, 10).padding(.bottom, 6)
@@ -33,9 +40,80 @@ struct ProjectsSection: View {
                         }
                     }
                     .padding(.horizontal, 6).padding(.bottom, 6)
+                    .animation(.easeOut(duration: 0.15), value: projects.map(\.id))
                 }
             }
         }
+    }
+
+    private func sortItems(current: ProjectSort) -> [ThemedMenuItem] {
+        ProjectSort.allCases.map { sort in
+            .button(sort.title, icon: sort.icon, checked: sort == current) {
+                store.setProjectSort(sort, for: context.profileID)
+            }
+        }
+    }
+}
+
+/// In-app drag of a project header to reorder the sidebar. Uses the workspace's private pasteboard type so
+/// terminals ignore it; tab and pane drop targets see no workspace item and refuse it.
+@MainActor
+enum ProjectDrag {
+    private(set) static var current: (projectID: UUID, profileID: UUID)?
+
+    static func begin(_ projectID: UUID, profileID: UUID) -> NSItemProvider {
+        current = (projectID, profileID)
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: WorkspaceDrag.type.identifier,
+                                            visibility: .ownProcess) { done in
+            done(Data(), nil)
+            return nil
+        }
+        return provider
+    }
+
+    static func project(_ info: DropInfo, profileID: UUID) -> UUID? {
+        guard info.hasItemsConforming(to: [WorkspaceDrag.type]), let current, current.profileID == profileID
+        else { return nil }
+        return current.projectID
+    }
+
+    static func end() { current = nil }
+}
+
+/// Drop on a project: the dragged one moves above it (top half) or below it (bottom half).
+private struct ProjectDropDelegate: DropDelegate {
+    let store: AppStore
+    let projectID: UUID
+    let profileID: UUID
+    let height: CGFloat
+    @Binding var dropAfter: Bool?
+
+    private func dragged(_ info: DropInfo) -> UUID? {
+        ProjectDrag.project(info, profileID: profileID).flatMap { $0 == projectID ? nil : $0 }
+    }
+
+    func validateDrop(info: DropInfo) -> Bool { dragged(info) != nil }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard dragged(info) != nil else {
+            dropAfter = nil
+            return DropProposal(operation: .forbidden)
+        }
+        dropAfter = info.location.y > height / 2
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) { dropAfter = nil }
+
+    func performDrop(info: DropInfo) -> Bool {
+        defer { dropAfter = nil; ProjectDrag.end() }
+        guard let id = dragged(info) else { return false }
+        let after = info.location.y > height / 2
+        withAnimation(.easeOut(duration: 0.15)) {
+            store.moveProject(id, relativeTo: projectID, after: after, in: profileID)
+        }
+        return true
     }
 }
 
@@ -49,8 +127,26 @@ private struct ProjectRow: View {
     @State private var showAllSessions = false
     @State private var showAutomated = false
     @State private var showAllAutomated = false
+    @State private var height: CGFloat = 0
+    /// Drop indicator while another project is dragged over this one: false above, true below.
+    @State private var dropAfter: Bool?
 
     var body: some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .overlay(alignment: dropAfter == true ? .bottom : .top) {
+                if dropAfter != nil {
+                    Theme.accent.frame(height: 2).clipShape(Capsule())
+                        .offset(y: dropAfter == true ? 1 : -1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onDrop(of: [WorkspaceDrag.type],
+                    delegate: ProjectDropDelegate(store: store, projectID: project.id, profileID: context.profileID,
+                                                  height: height, dropAfter: $dropAfter))
+    }
+
+    @ViewBuilder private var content: some View {
         let sessions = store.sessions(in: project.id)
         VStack(alignment: .leading, spacing: 0) {
             header(count: sessions.count)
@@ -136,7 +232,7 @@ private struct ProjectRow: View {
                 .lineLimit(1)
             Spacer(minLength: 4)
             ThemedMenu(alignment: .leading, items: { newItems }) {
-                PlusMenuLabel(help: "New session in \(project.name)")
+                IconMenuLabel(help: "New session in \(project.name)")
             }
             .opacity(hovering ? 1 : 0)
             .allowsHitTesting(hovering)
@@ -153,6 +249,7 @@ private struct ProjectRow: View {
         .onTapGesture {
             withAnimation(.easeOut(duration: 0.15)) { store.toggleExpanded(project.id) }
         }
+        .onDrag { ProjectDrag.begin(project.id, profileID: context.profileID) }
         .themedContextMenu {
             newItems + [
                 .divider,
@@ -172,13 +269,14 @@ private struct ProjectRow: View {
     }
 }
 
-/// The project header's + button, styled like `SidebarIconButton`; it opens the "New …" menu.
-private struct PlusMenuLabel: View {
+/// A menu's icon button, styled like `SidebarIconButton`: the project header's + ("New …") and the sort menu.
+private struct IconMenuLabel: View {
+    var systemImage = "plus"
     let help: String
     @State private var hovering = false
 
     var body: some View {
-        Image(systemName: "plus")
+        Image(systemName: systemImage)
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(hovering ? Theme.fg : Theme.muted)
             .frame(width: 22, height: 22)

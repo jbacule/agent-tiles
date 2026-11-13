@@ -55,7 +55,26 @@ final class AppStore {
 
     func profile(_ id: UUID) -> Profile? { profiles.first { $0.id == id } }
     func project(_ id: UUID) -> Project? { projects.first { $0.id == id } }
-    func projects(in profileID: UUID) -> [Project] { projects.filter { $0.profileID == profileID } }
+    /// The profile's projects in its sidebar order (see `ProjectSort`).
+    func projects(in profileID: UUID) -> [Project] {
+        let list = projects.filter { $0.profileID == profileID }
+        switch profile(profileID)?.projectSort ?? .manual {
+        case .manual:
+            return list
+        case .name:
+            return list.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .recent:
+            var latest: [UUID: Date] = [:]
+            for s in sessions where s.lastActivity > latest[s.projectID, default: .distantPast] {
+                latest[s.projectID] = s.lastActivity
+            }
+            // Stable: projects with equal activity keep their manual order.
+            return list.enumerated().sorted { a, b in
+                let (da, db) = (latest[a.element.id] ?? .distantPast, latest[b.element.id] ?? .distantPast)
+                return da != db ? da > db : a.offset < b.offset
+            }.map(\.element)
+        }
+    }
     func sessions(in projectID: UUID) -> [ClaudeSession] {
         sessions.filter { $0.projectID == projectID }.sorted { $0.lastActivity > $1.lastActivity }
     }

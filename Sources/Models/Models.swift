@@ -16,7 +16,38 @@ struct Profile: Identifiable, Codable, Hashable {
 
     var theme: AppTheme { themeID.flatMap(AppTheme.init(rawValue:)) ?? .midnight }
 
+    /// `ProjectSort` raw value for the sidebar's project list; nil is manual (the saved order).
+    var projectSortID: String?
+
+    var projectSort: ProjectSort { projectSortID.flatMap(ProjectSort.init(rawValue:)) ?? .manual }
+
     var initial: String { String(name.prefix(1)).uppercased() }
+}
+
+/// How a profile's projects are ordered in the sidebar.
+enum ProjectSort: String, CaseIterable {
+    /// The order the user dragged them into (new folders go last).
+    case manual
+    /// Most recent Claude session activity first.
+    case recent
+    /// Folder name, A to Z.
+    case name
+
+    var title: String {
+        switch self {
+        case .manual: "Manual"
+        case .recent: "Recent Activity"
+        case .name: "Name"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .manual: "hand.draw"
+        case .recent: "clock"
+        case .name: "textformat"
+        }
+    }
 }
 
 /// A folder the user added. Its Claude sessions live in `~/.claude/projects/<encoded path>/`.
