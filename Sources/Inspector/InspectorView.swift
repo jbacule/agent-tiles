@@ -10,7 +10,6 @@ struct InspectorView: View {
     private var hooks: ClaudeHooksConnection {
         ClaudeHooksConnection.forAccount(store.claudeDirectory(forProfile: context.profileID))
     }
-    @State private var confirmDisconnect = false
 
     private var agents: [TerminalSession] {
         store.agents(in: context.inspectorShowsAllProfiles ? nil : context.profileID)
@@ -58,12 +57,6 @@ struct InspectorView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             hooks.refresh()
         }
-        .confirmationDialog("Disconnect Claude Code?", isPresented: $confirmDisconnect) {
-            Button("Disconnect", role: .destructive) { hooks.disconnect() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Removes only the Agent Tiles hooks from \(hooks.displayPath). A backup is saved as settings.json.agent-tiles-backup. Agent state falls back to reading terminal output.")
-        }
     }
 
     private var emptyMessage: String {
@@ -79,14 +72,6 @@ struct InspectorView: View {
             Text("AGENTS")
                 .font(Theme.sectionLabel).tracking(0.8).foregroundStyle(Theme.faint)
             Spacer()
-            if hooks.isConnected {
-                ThemedMenu(items: {
-                    [.button("Disconnect Claude Code…", icon: "bolt.slash", destructive: true) { confirmDisconnect = true }]
-                }) {
-                    EllipsisMenuLabel(size: 24)
-                }
-                .help("Claude Code hooks are connected")
-            }
         }
         .padding(.horizontal, 14)
         .frame(height: WindowChrome.topBarHeight)
@@ -268,7 +253,7 @@ private struct ConnectClaudeBanner: View {
             Button("Connect") { hooks.connect() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Agent Tiles will add its hook to \(hooks.displayPath) for SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Notification, Stop and SessionEnd. Your existing settings and hooks are kept, and the current file is backed up to settings.json.agent-tiles-backup. The hook only acts in terminals opened by Agent Tiles. You can disconnect at any time.")
+            Text("Agent Tiles will add its hook to \(hooks.displayPath) for SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Notification, Stop and SessionEnd. Your existing settings and hooks are kept, and the current file is backed up to settings.json.agent-tiles-backup. The hook only acts in terminals opened by Agent Tiles.")
         }
     }
 }

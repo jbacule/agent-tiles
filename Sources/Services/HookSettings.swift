@@ -3,7 +3,7 @@ import Observation
 
 /// Adds and removes Agent Tiles hook entries in a Claude account's `settings.json` (e.g. `~/.claude-personal/settings.json`).
 ///
-/// Only ever called after the user confirms "Connect Claude Code" / "Disconnect" in the inspector.
+/// Connecting is only done after the user confirms "Connect Claude Code" in the inspector.
 /// Every existing key and hook is preserved; we only add (or remove) handlers whose command contains `HookPaths.marker`.
 enum HookSettings {
     /// Hook events Agent Tiles listens to. Tool events get matcher `*`; the matcher is optional elsewhere.
@@ -157,11 +157,6 @@ final class ClaudeHooksConnection {
 
     func connect() {
         do { try HookSettings.connect(settingsURL: settingsURL); lastError = nil } catch { lastError = error.localizedDescription }
-        refresh()
-    }
-
-    func disconnect() {
-        do { try HookSettings.disconnect(settingsURL: settingsURL); lastError = nil } catch { lastError = error.localizedDescription }
         refresh()
     }
 }
