@@ -24,18 +24,18 @@ struct TerminalHostView: NSViewRepresentable {
 
 final class TerminalContainerView: NSView {
     private(set) weak var terminalView: AgentTerminalView?
-    private var terminalID: UUID?
     private var isActive = false
     /// Inset around the terminal grid, like the mockup's output padding.
     private let inset = NSSize(width: 6, height: 4)
 
-    /// Containers created later win. When a split collapses, SwiftUI briefly keeps the old pane's container
-    /// alive beside the new one; without this, the old one could take the terminal back and then drop it
-    /// when it is torn down, leaving the remaining pane blank.
+    /// SwiftUI reuses containers by position, not by terminal: when a session opens or the layout is
+    /// rearranged, a container can be handed a different terminal while another container takes over its old
+    /// one, and SwiftUI briefly keeps old containers alive beside new ones. So a container never decides alone
+    /// who holds a terminal view: every change re-places the affected views among all containers that want
+    /// them, preferring one that is in a window, then the newest.
     private static var nextGeneration = 0
     private let generation: Int
-    private static var live: [UUID: [Weak]] = [:]
-    private struct Weak { weak var container: TerminalContainerView? }
+    private static let all = NSHashTable<TerminalContainerView>.weakObjects()
 
     override init(frame frameRect: NSRect) {
         Self.nextGeneration += 1
@@ -44,6 +44,7 @@ final class TerminalContainerView: NSView {
         // The terminal view extends past the right edge to hide SwiftTerm's reserved scroller strip.
         clipsToBounds = true
         addSubview(scroller)
+        Self.all.add(self)
     }
 
     /// Thin scrollbar shown while the scrollback is scrolled (see `TerminalScrollMonitor`).
@@ -55,17 +56,30 @@ final class TerminalContainerView: NSView {
     override var isFlipped: Bool { true }
 
     func host(_ view: AgentTerminalView?) {
-        if let id = view?.terminalID, id != terminalID {
-            if let old = terminalID { Self.unregister(self, from: old) }
-            terminalID = id
-            Self.live[id, default: []].append(Weak(container: self))
+        let old = terminalView
+        guard old !== view else {
+            if let view { Self.place(view) }
+            return
         }
-        if let old = terminalView, old !== view, old.superview === self { old.removeFromSuperview() }
         terminalView = view
-        guard let view else { return }
-        // Only the newest live container for this terminal may hold it.
-        guard Self.newest(for: view.terminalID) === self else { return }
-        attach(view)
+        if let old {
+            if old.superview === self { old.removeFromSuperview() }
+            if scroller.terminal === old { scroller.terminal = nil }
+            // Another pane may show the old terminal now; hand it over.
+            Self.place(old)
+        }
+        if let view { Self.place(view) }
+    }
+
+    /// Puts `view` in the best container that wants it: one in a window first, then the newest.
+    private static func place(_ view: AgentTerminalView) {
+        let wanting = all.allObjects.filter { $0.terminalView === view }
+        guard let best = wanting.max(by: { a, b in
+            let aw = a.window != nil, bw = b.window != nil
+            return aw != bw ? !aw : a.generation < b.generation
+        }) else { return }
+        for other in wanting where other !== best && other.scroller.terminal === view { other.scroller.terminal = nil }
+        best.attach(view)
     }
 
     private func attach(_ view: AgentTerminalView) {
@@ -78,32 +92,21 @@ final class TerminalContainerView: NSView {
         view.needsDisplay = true
     }
 
-    private static func newest(for id: UUID) -> TerminalContainerView? {
-        live[id] = live[id]?.filter { $0.container != nil }
-        return live[id]?.compactMap(\.container).max { $0.generation < $1.generation }
-    }
-
-    private static func unregister(_ container: TerminalContainerView, from id: UUID) {
-        live[id] = live[id]?.filter { $0.container != nil && $0.container !== container }
-    }
-
     func setActive(_ active: Bool) {
         let became = active && !isActive
         isActive = active
         if became { focusSoon() }
     }
 
-    /// Called when SwiftUI drops this container. Leave the terminal alone if another pane already took it.
+    /// Called when SwiftUI drops this container. Hands the terminal to the pane that still shows it, if any.
     func release() {
         let view = terminalView
-        if let id = terminalID { Self.unregister(self, from: id) }
-        if let view, view.superview === self { view.removeFromSuperview() }
         terminalView = nil
         scroller.terminal = nil
-        terminalID = nil
-        // Hand the terminal to the pane that still shows it, if any.
-        if let view, let next = Self.newest(for: view.terminalID), next.terminalView === view {
-            next.attach(view)
+        Self.all.remove(self)
+        if let view {
+            if view.superview === self { view.removeFromSuperview() }
+            Self.place(view)
         }
     }
 
@@ -112,8 +115,15 @@ final class TerminalContainerView: NSView {
         layoutTerminal()
     }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutTerminal()
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        // Entering or leaving a window changes which container should hold the terminal.
+        if let view = terminalView { Self.place(view) }
         if isActive { focusSoon() }
     }
 
