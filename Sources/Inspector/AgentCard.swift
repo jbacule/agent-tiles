@@ -42,11 +42,6 @@ struct AgentCard: View {
             detail
                 .padding(.leading, 15).padding(.top, 5)
 
-            if let note = t.headsUp {
-                headsUp(note)
-                    .padding(.leading, 15).padding(.top, 6)
-            }
-
             if needsYou {
                 HStack(spacing: 5) {
                     if t.pendingPermission?.isQuestion == true {
@@ -87,7 +82,8 @@ struct AgentCard: View {
         return hovering ? Theme.line2 : Theme.line
     }
 
-    /// The line(s) under the meta: the permission being asked, the current tool, or Claude's last reply.
+    /// The line under the meta: the permission being asked, or the current tool while working. Claude's replies,
+    /// questions, suggestions and tips stay in the terminal.
     @ViewBuilder private var detail: some View {
         let t = terminal
         switch t.state {
@@ -97,43 +93,13 @@ struct AgentCard: View {
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-        case .done where !t.lastReply.isEmpty || !t.lastActivity.isEmpty, .idle where !t.lastReply.isEmpty:
-            Text(t.lastReply.isEmpty ? t.lastActivity : t.lastReply)
-                .font(.system(size: 11.5)).foregroundStyle(Theme.muted)
-                .lineSpacing(1.5)
-                .lineLimit(2).truncationMode(.tail)
-                .fixedSize(horizontal: false, vertical: true)
+        case .working where !t.lastActivity.isEmpty:
+            Text(t.lastActivity)
+                .font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                .lineLimit(1).truncationMode(.tail)
         default:
-            if !t.lastActivity.isEmpty {
-                Text(t.lastActivity)
-                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
-                    .lineLimit(1).truncationMode(.tail)
-            }
+            EmptyView()
         }
-    }
-
-    /// The last "✦ Heads up" note from Claude Code, kept after Claude closes it.
-    private func headsUp(_ note: HeadsUpNote) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text("✦ \(note.tag)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.accent)
-                    Text(note.shownAt, style: .relative).font(Theme.monoSmall).foregroundStyle(Theme.faint)
-                }
-                Text(note.text)
-                    .font(.system(size: 11.5)).foregroundStyle(Theme.fg)
-                    .lineSpacing(1.5)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            SidebarIconButton(systemImage: "xmark", help: "Clear this note", size: 18) {
-                terminal.headsUp = nil
-            }
-        }
-        .padding(.horizontal, 7).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 5).fill(Theme.accentSoft))
-        .help("Claude Code closes these notes after about 20 seconds. In the terminal: 1 Learn more · 2 Knew this already · 0 Dismiss")
     }
 
     /// Small icon actions shown while the pointer is over the card (clicking the card itself shows the terminal).
