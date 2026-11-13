@@ -6,10 +6,6 @@ struct InspectorView: View {
     @Environment(AppStore.self) private var store
     @Environment(WindowContext.self) private var context
     @Environment(\.openWindow) private var openWindow
-    /// Hooks for this window's profile's Claude account.
-    private var hooks: ClaudeHooksConnection {
-        ClaudeHooksConnection.forAccount(store.claudeDirectory(forProfile: context.profileID))
-    }
 
     private var agents: [TerminalSession] {
         store.agents(in: context.inspectorShowsAllProfiles ? nil : context.profileID)
@@ -26,7 +22,6 @@ struct InspectorView: View {
             .filter { !$0.1.isEmpty }
         VStack(alignment: .leading, spacing: 0) {
             header
-            if !hooks.isConnected { ConnectClaudeBanner(hooks: hooks) }
             ScopeControl(showsAll: Binding(get: { context.inspectorShowsAllProfiles },
                                            set: { context.inspectorShowsAllProfiles = $0 }))
             TallyView(agents: list, filter: $filter)
@@ -53,10 +48,6 @@ struct InspectorView: View {
             }
         }
         .background(Theme.panel)
-        .onAppear { hooks.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            hooks.refresh()
-        }
     }
 
     private var emptyMessage: String {
@@ -221,40 +212,6 @@ private struct GroupHeader: View {
         }
         .font(.system(size: 11)).tracking(0.77).foregroundStyle(Theme.faint)
         .padding(.horizontal, 4).padding(.top, 12).padding(.bottom, 6)
-    }
-}
-
-/// "Connect Claude Code" banner, shown while our hooks aren't in ~/.claude/settings.json.
-private struct ConnectClaudeBanner: View {
-    var hooks: ClaudeHooksConnection
-    @State private var confirming = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Connect Claude Code")
-                .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.fg)
-            Text("Adds Agent Tiles hooks to \(hooks.displayPath) so the app can tell when agents need you.")
-                .font(.system(size: 11.5)).foregroundStyle(Theme.muted)
-                .lineLimit(nil)
-            if let error = hooks.lastError {
-                Text(error).font(.system(size: 11)).foregroundStyle(Theme.error)
-                    .lineLimit(nil)
-            }
-            Button("Connect…") { confirming = true }
-                .buttonStyle(TileButtonStyle(primary: true))
-                .padding(.top, 2)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 7).fill(Theme.accent.opacity(0.10)))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.accent.opacity(0.45)))
-        .padding(.horizontal, 10).padding(.bottom, 10)
-        .confirmationDialog("Connect Claude Code?", isPresented: $confirming) {
-            Button("Connect") { hooks.connect() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Agent Tiles will add its hook to \(hooks.displayPath) for SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Notification, Stop and SessionEnd. Your existing settings and hooks are kept, and the current file is backed up to settings.json.agent-tiles-backup. The hook only acts in terminals opened by Agent Tiles.")
-        }
     }
 }
 

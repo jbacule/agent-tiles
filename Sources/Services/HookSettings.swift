@@ -1,9 +1,13 @@
 import Foundation
 import Observation
+import AppKit
+import os
+
+private let hooksLog = Logger(subsystem: "dev.jbacule.AgentTiles", category: "hooks")
 
 /// Adds and removes Agent Tiles hook entries in a Claude account's `settings.json` (e.g. `~/.claude-personal/settings.json`).
 ///
-/// Connecting is only done after the user confirms "Connect Claude Code" in the inspector.
+/// Connected automatically for each profile's account (see `ClaudeHooksConnection.connectAll`).
 /// Every existing key and hook is preserved; we only add (or remove) handlers whose command contains `HookPaths.marker`.
 enum HookSettings {
     /// Hook events Agent Tiles listens to. Tool events get matcher `*`; the matcher is optional elsewhere.
@@ -139,6 +143,32 @@ final class ClaudeHooksConnection {
         byAccount[key] = c
         return c
     }
+
+    /// Connects the hooks for every Claude account a profile uses, at launch and whenever a profile's account
+    /// changes, so agent states work without a setup step. Accounts already connected are left untouched.
+    static func connectAll(_ store: AppStore) {
+        for dir in Set(store.profiles.map { store.claudeDirectory(forProfile: $0.id) }) {
+            let connection = forAccount(dir)
+            connection.refresh()
+            guard !connection.isConnected else { continue }
+            connection.connect()
+            if let error = connection.lastError {
+                hooksLog.error("hooks for \(connection.displayPath, privacy: .public): \(error, privacy: .public)")
+            }
+        }
+    }
+
+    /// Connects now, and again whenever the app becomes active (in case something rewrote settings.json).
+    static func install(on store: AppStore) {
+        connectAll(store)
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak store] _ in
+            MainActor.assumeIsolated { if let store { connectAll(store) } }
+        }
+    }
+
+    private static var activeObserver: NSObjectProtocol?
 
     var displayPath: String { ClaudeAccounts.displayPath(settingsURL) }
 

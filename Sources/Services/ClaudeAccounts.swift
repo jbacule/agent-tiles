@@ -93,5 +93,6 @@ extension AppStore {
         guard let i = profiles.firstIndex(where: { $0.id == profileID }) else { return }
         profiles[i].claudeConfigDir = path
         save()
+        ClaudeHooksConnection.connectAll(self)
     }
 }
