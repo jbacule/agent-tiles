@@ -1,5 +1,4 @@
 import Foundation
-import Security
 import os
 
 private let usageLog = Logger(subsystem: "dev.jbacule.AgentTiles", category: "usage")
@@ -14,7 +13,7 @@ protocol UsageProvider {
 /// `GET https://api.anthropic.com/api/oauth/usage`.
 ///
 /// - This endpoint is not a documented public API; it can change with Claude Code releases.
-/// - macOS asks the user once to allow Agent Tiles to read the CLI's keychain item.
+/// - The item is read through `/usr/bin/security` like the CLI does, so macOS doesn't ask for keychain access.
 /// - The token is only held in memory for the request. It is never logged, stored, or refreshed here:
 ///   refreshing would rotate the CLI's tokens, so an expired sign-in is reported instead.
 struct ClaudeOAuthUsageProvider: UsageProvider {
@@ -116,25 +115,28 @@ struct ClaudeOAuthUsageProvider: UsageProvider {
     enum TokenResult { case success(String), failure(String) }
 
     /// The CLI stores `{"claudeAiOauth": {"accessToken": …, "expiresAt": <ms>, …}}` under account = $USER.
+    ///
+    /// Read through `/usr/bin/security`, as the CLI itself does, not `SecItemCopyMatching`: the CLI writes the
+    /// item with that tool, so the item's access list trusts it. The CLI rewrites the item on every token
+    /// refresh, which reset any "Always Allow" given to Agent Tiles and brought the keychain prompt back.
     static func readAccessToken(service: String) -> TokenResult {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: NSUserName(),
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        switch status {
-        case errSecSuccess: break
-        case errSecItemNotFound: return .failure("Not signed in to Claude Code for this account.")
-        case errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed:
-            return .failure("Keychain access wasn't allowed.")
-        default: return .failure("Couldn't read the Claude Code sign-in (keychain error \(status)).")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        process.arguments = ["find-generic-password", "-s", service, "-a", NSUserName(), "-w"]
+        let out = Pipe()
+        process.standardOutput = out
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch {
+            return .failure("Couldn't read the Claude Code sign-in (\(error.localizedDescription)).")
         }
-        guard let data = item as? Data,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        switch process.terminationStatus {
+        case 0: break
+        case 44: return .failure("Not signed in to Claude Code for this account.")  // errSecItemNotFound
+        default: return .failure("Couldn't read the Claude Code sign-in (security exit \(process.terminationStatus)).")
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let oauth = json["claudeAiOauth"] as? [String: Any],
               let token = oauth["accessToken"] as? String, !token.isEmpty
         else { return .failure("This account isn't signed in with a Claude subscription.") }
