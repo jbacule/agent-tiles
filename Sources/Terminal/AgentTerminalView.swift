@@ -113,6 +113,29 @@ final class AgentTerminalView: LocalProcessTerminalView {
         send([0x0C])
     }
 
+    // MARK: Mouse reports
+
+    /// Replies the terminal sends to the program (mouse reports, queries); typed keys don't pass through here.
+    override func send(source: Terminal, data: ArraySlice<UInt8>) {
+        super.send(source: source, data: Self.fixHoverReport(data, scrolledBack: source.buffer.yDisp, rows: source.rows))
+    }
+
+    /// SwiftTerm reports a hover with no button down (any-event tracking, as Claude Code uses) in SGR form as
+    /// `ESC[<32;x;ym`, which means "left button released": Claude took the pointer passing by as a click.
+    /// xterm sends `ESC[<35;x;yM` (motion, no button). The row is also off by the scrollback offset.
+    /// A real drag is `…M` and a real release has no motion bit, so `motion + button 0 + m` is only a hover.
+    static func fixHoverReport(_ data: ArraySlice<UInt8>, scrolledBack: Int, rows: Int) -> ArraySlice<UInt8> {
+        guard data.count >= 9, data.last == UInt8(ascii: "m"),
+              data.starts(with: [0x1B, UInt8(ascii: "["), UInt8(ascii: "<")]) else { return data }
+        let body = String(decoding: data.dropFirst(3).dropLast(), as: UTF8.self)
+        let parts = body.split(separator: ";", omittingEmptySubsequences: false).compactMap { Int($0) }
+        guard parts.count == 3 else { return data }
+        let (button, x, y) = (parts[0], parts[1], parts[2])
+        guard button & 32 != 0, button & 3 == 0, button < 64 else { return data }
+        let row = min(max(y - scrolledBack, 1), max(rows, 1))
+        return ArraySlice(Array("\u{1B}[<\(button | 3);\(x);\(row)M".utf8))
+    }
+
     // MARK: Output
 
     override func dataReceived(slice: ArraySlice<UInt8>) {
