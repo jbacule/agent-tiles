@@ -138,8 +138,19 @@ final class AgentTerminalView: LocalProcessTerminalView {
 
     // MARK: Output
 
+    private var scrollDownFix = ScrollDownFix()
+
     override func dataReceived(slice: ArraySlice<UInt8>) {
-        super.dataReceived(slice: slice)
+        for piece in scrollDownFix.split(slice) {
+            switch piece {
+            case .bytes(let bytes):
+                super.dataReceived(slice: bytes)
+            case .resetMargins:
+                let terminal = getTerminal()
+                terminal.buffer.marginLeft = 0
+                terminal.buffer.marginRight = terminal.cols - 1
+            }
+        }
         let text = decode(slice)
         guard !text.isEmpty else { return }
         let id = terminalID
