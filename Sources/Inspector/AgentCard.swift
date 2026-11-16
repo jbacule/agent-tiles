@@ -133,6 +133,13 @@ struct AgentCard: View {
         store.focus(terminal.id)
     }
 
+    /// Tokens this agent's Claude session used in the last 7 days, from its account's local logs.
+    private var sessionTokens: Int? {
+        guard let sid = terminal.claudeSessionID else { return nil }
+        let key = store.claudeDirectory(forProfile: terminal.profileID).standardizedFileURL.path
+        return store.localUsage[key]?.bySession[sid]
+    }
+
     private func meta(now: Date) -> String {
         let t = terminal
         var parts: [String] = []
@@ -153,6 +160,7 @@ struct AgentCard: View {
             let since = Self.relative(t.updatedAt, now: now)
             parts.append(since == "just now" ? "idle" : "idle \(since)")
         }
+        if let tokens = sessionTokens, tokens > 0 { parts.append(TokenCount.short(tokens) + " tokens") }
         return parts.joined(separator: " · ")
     }
 

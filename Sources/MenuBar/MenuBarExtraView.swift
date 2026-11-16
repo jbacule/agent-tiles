@@ -431,8 +431,12 @@ private struct MenuBarUsageDetails: View {
         }
     }
 
+    static func tokens(_ n: Int) -> String { TokenCount.short(n) }
+}
+
+enum TokenCount {
     /// "980", "12.4k", "3.1m", "4.2b" (like `/stats`).
-    static func tokens(_ n: Int) -> String {
+    static func short(_ n: Int) -> String {
         let v = Double(n)
         func short(_ x: Double, _ unit: String) -> String {
             (x >= 100 ? String(format: "%.0f", x) : String(format: "%.1f", x)) + unit

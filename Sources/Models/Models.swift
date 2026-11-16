@@ -261,6 +261,8 @@ struct LocalUsage: Hashable {
     var sessions = 0
     /// Most tokens first.
     var models: [Model] = []
+    /// Tokens per Claude session ID (only what falls inside the 7 days).
+    var bySession: [String: Int] = [:]
 
     var total: Int { input + output + cacheRead + cacheWrite }
 }

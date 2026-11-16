@@ -70,6 +70,7 @@ actor LocalUsageScanner {
             usage.cacheWrite += entry.cacheWrite
             byModel[entry.model, default: 0] += entry.tokens
             sessions.insert(entry.session)
+            usage.bySession[entry.session, default: 0] += entry.tokens
             if let i = usage.days.firstIndex(where: { $0.date == entry.day }) { usage.days[i].tokens += entry.tokens }
         }
         usage.sessions = sessions.count
