@@ -377,6 +377,7 @@ struct SessionRow: View {
     @State private var hovering = false
     @State private var removal: WorktreeRemoval?
     @State private var removalError: String?
+    @State private var renaming = false
 
     var body: some View {
         let terminal = store.terminal(forClaudeSession: session.id)
@@ -436,12 +437,14 @@ struct SessionRow: View {
                 .button(store.isPinned(session) ? "Unpin" : "Pin", icon: store.isPinned(session) ? "pin.slash" : "pin") {
                     store.togglePin(session)
                 },
+                .button("Rename…", icon: "pencil") { renaming = true },
                 .button("Copy Session ID", icon: "doc.on.doc") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(session.id, forType: .string)
                 },
             ] + worktreeItems
         }
+        .sheet(isPresented: $renaming) { RenameSessionSheet(session: session) }
         .confirmationDialog(removal.map { "Remove worktree “\($0.name)”?" } ?? "",
                             isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
                             presenting: removal) { r in
