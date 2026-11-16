@@ -395,6 +395,9 @@ struct SessionRow: View {
                 BranchGlyph(size: 11)
                     .help("Worktree: \(URL(fileURLWithPath: worktree).lastPathComponent)")
                     .accessibilityLabel("In worktree")
+                if !hovering, let project = store.project(session.projectID) {
+                    WorktreeDiffBadge(worktree: worktree, project: project, now: now)
+                }
             }
             Spacer(minLength: 4)
             if hovering {

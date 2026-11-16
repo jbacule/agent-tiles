@@ -22,7 +22,7 @@ enum GitWorktree {
         return await git(args).map { _ in () }
     }
 
-    private static func git(_ args: [String]) async -> Result<String, Failure> {
+    static func git(_ args: [String]) async -> Result<String, Failure> {
         await Task.detached(priority: .userInitiated) {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
