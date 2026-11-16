@@ -63,3 +63,30 @@ targets:
           PRODUCT_NAME: Agent Tiles
           AGENT_TILES_SUPPORT_FOLDER: AgentTiles
           ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  AgentTilesTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: AgentTiles
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        # Runs inside Agent Tiles Dev (Debug), which skips its startup wiring under XCTest.
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Agent Tiles Dev.app/Contents/MacOS/Agent Tiles Dev"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        PRODUCT_BUNDLE_IDENTIFIER: dev.jbacule.AgentTilesTests
+schemes:
+  AgentTiles:
+    build:
+      targets:
+        AgentTiles: all
+        AgentTilesTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [AgentTilesTests]
+    archive:
+      config: Release

@@ -7,6 +7,8 @@ struct AgentTilesApp: App {
 
     init() {
         let store = AppStore()
+        // Unit tests run inside the Dev app: skip the wiring that touches terminals, hooks and settings files.
+        guard !AppPaths.isRunningTests else { _store = State(initialValue: store); return }
         // Each layer wires itself to the store. See the files these live in.
         TerminalLayer.install(on: store)        // Sources/Terminal
         SessionDiscovery.install(on: store)     // Sources/Services (projects, sessions, folder watching)

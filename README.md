@@ -79,6 +79,7 @@ They share nothing: saved state, settings, notifications and Claude Code hook ev
 ```bash
 scripts/dev.sh        # build and relaunch Agent Tiles Dev (first run copies your profiles and projects)
 scripts/install.sh    # build HEAD as Release and install to /Applications (asks before quitting the running app)
+scripts/test.sh       # run the unit tests in Tests/ (state detection, hook events)
 ```
 
 The workflow: change code, run `scripts/dev.sh` as often as you like, commit, and run `scripts/install.sh` when you want the change in the app you use. Install builds a clean copy of the last commit, so uncommitted work never ends up in it. About shows the build number (the commit count).
