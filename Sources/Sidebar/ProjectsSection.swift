@@ -231,8 +231,13 @@ private struct ProjectRow: View {
                 .foregroundStyle(Theme.fg)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            ThemedMenu(alignment: .leading, items: { newItems }) {
-                IconMenuLabel(help: "New session in \(project.name)")
+            Group {
+                SidebarIconButton(systemImage: "folder", help: "Open \(project.name) in Finder", hoverFill: Theme.panel) {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: project.path, isDirectory: true))
+                }
+                ThemedMenu(alignment: .leading, items: { newItems }) {
+                    IconMenuLabel(help: "New session in \(project.name)")
+                }
             }
             .opacity(hovering ? 1 : 0)
             .allowsHitTesting(hovering)
@@ -253,7 +258,10 @@ private struct ProjectRow: View {
         .themedContextMenu {
             newItems + [
                 .divider,
-                .button("Reveal in Finder", icon: "folder", shortcut: .revealInFinder) {
+                .button("Open in Finder", icon: "folder") {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: project.path, isDirectory: true))
+                },
+                .button("Reveal in Finder", icon: "magnifyingglass", shortcut: .revealInFinder) {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
                 },
                 .divider,
