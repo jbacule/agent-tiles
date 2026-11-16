@@ -392,9 +392,7 @@ struct SessionRow: View {
                 Text(detail).font(.system(size: 11)).foregroundStyle(Theme.faint).lineLimit(1)
             }
             if let worktree = session.worktreePath {
-                Image(systemName: "arrow.triangle.branch")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Theme.faint)
+                BranchGlyph(size: 11)
                     .help("Worktree: \(URL(fileURLWithPath: worktree).lastPathComponent)")
                     .accessibilityLabel("In worktree")
             }

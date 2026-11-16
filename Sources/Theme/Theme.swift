@@ -192,27 +192,93 @@ extension NSColor {
     }
 }
 
-/// Small colored dot for agent state. Pulses while working.
+/// Agent state marker. A spinning arc while working, a dot with a soft halo when Claude needs you, a hollow
+/// ring for a plain shell, and a plain dot otherwise. It always takes `size`×`size` in layout; the spinner and
+/// halo draw slightly larger without moving the row's text.
 struct StateDot: View {
     var state: AgentState?
     var size: CGFloat = 8
-    @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
-            if state == .shell {
-                Circle().strokeBorder(Theme.faint, lineWidth: 1.5)
-            } else {
-                Circle().fill(state.map(Theme.color(for:)) ?? Theme.faint.opacity(0.5))
+        Color.clear
+            .frame(width: size, height: size)
+            .overlay { marker }
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var marker: some View {
+        switch state {
+        case .working:
+            WorkingSpinner(size: size + 4, lineWidth: max(1.5, size * 0.24), animated: !reduceMotion)
+        case .needsYou:
+            ZStack {
+                Circle().fill(Theme.attention.opacity(0.22)).frame(width: size * 2, height: size * 2)
+                Circle().fill(Theme.attention).frame(width: size, height: size)
             }
+        case .shell:
+            Circle().strokeBorder(Theme.faint, lineWidth: 1.5).frame(width: size, height: size)
+        case let state?:
+            Circle().fill(Theme.color(for: state)).frame(width: size, height: size)
+        case nil:
+            Circle().fill(Theme.faint.opacity(0.5)).frame(width: size, height: size)
         }
-        .frame(width: size, height: size)
-        .overlay {
-            if state == .working {
-                Circle().stroke(Theme.working.opacity(pulse ? 0 : 0.5), lineWidth: pulse ? 6 : 0)
-                    .animation(.easeOut(duration: 1.6).repeatForever(autoreverses: false), value: pulse)
+    }
+}
+
+/// A thin arc turning over a faint track. Driven by the clock instead of a repeating animation, so it never
+/// drifts when the row around it moves or re-lays out.
+struct WorkingSpinner: View {
+    var size: CGFloat
+    var lineWidth: CGFloat = 1.5
+    var animated = true
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !animated)) { context in
+            let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
+            ZStack {
+                Circle().stroke(Theme.working.opacity(0.22), lineWidth: lineWidth)
+                Circle()
+                    .trim(from: 0, to: 0.3)
+                    .stroke(Theme.working, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(animated ? turn * 360 : -90))
             }
+            .padding(lineWidth / 2)
+            .frame(width: size, height: size)
         }
-        .onAppear { pulse = state == .working }
+    }
+}
+
+/// Git branch mark (two commits on a line, a third branching off), used for sessions in a worktree.
+struct BranchGlyph: View {
+    var size: CGFloat = 11
+    var color: ThemeColor = Theme.faint
+
+    var body: some View {
+        BranchShape()
+            .stroke(color, style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+            .frame(width: size * 0.82, height: size)
+    }
+}
+
+private struct BranchShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width, h = rect.height
+        let r = w * 0.17
+        let left = rect.minX + w * 0.25, right = rect.minX + w * 0.75
+        let top = CGPoint(x: left, y: rect.minY + r + 0.6)
+        let bottom = CGPoint(x: left, y: rect.maxY - r - 0.6)
+        let side = CGPoint(x: right, y: rect.minY + h * 0.32)
+        var p = Path()
+        for c in [top, bottom, side] {
+            p.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+        }
+        p.move(to: CGPoint(x: left, y: top.y + r))
+        p.addLine(to: CGPoint(x: left, y: bottom.y - r))
+        p.move(to: CGPoint(x: right, y: side.y + r))
+        p.addCurve(to: CGPoint(x: left, y: bottom.y - r - h * 0.08),
+                   control1: CGPoint(x: right, y: side.y + h * 0.28),
+                   control2: CGPoint(x: left, y: side.y + h * 0.18))
+        return p
     }
 }
