@@ -18,6 +18,8 @@ struct WorkspaceView: View {
                     .id(tab.id)
                     .padding(6)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if store.projects(in: profileID).isEmpty {
+                WelcomeView()
             } else {
                 EmptyWorkspaceView(profileID: profileID)
             }
