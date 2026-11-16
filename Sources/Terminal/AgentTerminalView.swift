@@ -24,6 +24,7 @@ final class AgentTerminalView: LocalProcessTerminalView {
         // SwiftTerm always shows a legacy scroller and reserves its width; hide it (the wheel and trackpad
         // still scroll). The container pushes the reserved strip past its clipped right edge.
         subviews.compactMap { $0 as? NSScroller }.forEach { $0.isHidden = true }
+        registerForFileDrops()   // TerminalFileDrop.swift
     }
 
     /// Width SwiftTerm keeps for its (hidden) scroller at the right of the grid.
