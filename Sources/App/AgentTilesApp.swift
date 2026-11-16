@@ -35,7 +35,10 @@ struct AgentTilesApp: App {
         }
         // One compact top row (tab bar) instead of a title bar + tab bar.
         .windowStyle(.hiddenTitleBar)
-        .commands { AppCommands(store: store) }
+        .commands {
+            AppCommands(store: store)
+            CheckForUpdatesCommand(updater: AppUpdater.shared)
+        }
 
         // ⌘, opens this (Agent Tiles ▸ Settings…).
         Settings {

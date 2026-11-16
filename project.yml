@@ -8,6 +8,9 @@ packages:
   SwiftTerm:
     url: https://github.com/migueldeicaza/SwiftTerm
     exactVersion: 1.11.2
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -29,16 +32,20 @@ targets:
         optional: true
     dependencies:
       - package: SwiftTerm
+      - package: Sparkle
     info:
       path: Resources/Info.plist
       properties:
         CFBundleDisplayName: $(PRODUCT_NAME)
-        CFBundleShortVersionString: "0.1.0"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         # Set by scripts/install.sh to the commit count, so About shows which build is installed.
         CFBundleVersion: $(AGENT_TILES_BUILD_NUMBER)
         # Application Support folder for state, workspaces and hook events (see AppPaths.swift).
         AgentTilesSupportFolder: $(AGENT_TILES_SUPPORT_FOLDER)
         LSApplicationCategoryType: public.app-category.developer-tools
+        # Sparkle updates (see docs/RELEASING.md). Empty until a feed and key exist; the updater stays off then.
+        SUFeedURL: $(AGENT_TILES_UPDATE_FEED_URL)
+        SUPublicEDKey: $(AGENT_TILES_UPDATE_PUBLIC_KEY)
         NSHumanReadableCopyright: ""
         # Private pasteboard type for dragging tabs and panes inside the app.
         UTExportedTypeDeclarations:
@@ -50,6 +57,10 @@ targets:
         ENABLE_APP_SANDBOX: NO
         GENERATE_INFOPLIST_FILE: NO
         AGENT_TILES_BUILD_NUMBER: "1"
+        MARKETING_VERSION: "0.1.0"
+        # Set both to turn on Sparkle updates in Release builds (docs/RELEASING.md).
+        AGENT_TILES_UPDATE_FEED_URL: ""
+        AGENT_TILES_UPDATE_PUBLIC_KEY: ""
       # Debug is "Agent Tiles Dev": its own bundle ID, data folder, settings, notifications and icon, so it
       # runs next to the installed app (Release, see scripts/install.sh) without sharing anything.
       configs:
