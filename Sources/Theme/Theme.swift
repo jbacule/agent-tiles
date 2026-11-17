@@ -226,26 +226,104 @@ struct StateDot: View {
     }
 }
 
-/// A thin arc turning over a faint track. Driven by the clock instead of a repeating animation, so it never
-/// drifts when the row around it moves or re-lays out.
+/// A thin arc turning over a faint track. The turn is a Core Animation layer animation, so the render server
+/// draws it: no SwiftUI body runs and nothing re-lays out per frame, and it costs nothing while the window
+/// is hidden. (A SwiftUI `repeatForever` or `TimelineView` redraws the window every frame, for every
+/// working agent, which kept the app near 45% CPU.)
 struct WorkingSpinner: View {
     var size: CGFloat
     var lineWidth: CGFloat = 1.5
     var animated = true
+    @Environment(\.themePalette) private var palette
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !animated)) { context in
-            let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
-            ZStack {
-                Circle().stroke(Theme.working.opacity(0.22), lineWidth: lineWidth)
-                Circle()
-                    .trim(from: 0, to: 0.3)
-                    .stroke(Theme.working, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                    .rotationEffect(.degrees(animated ? turn * 360 : -90))
-            }
-            .padding(lineWidth / 2)
+        SpinnerLayerView(size: size, lineWidth: lineWidth, animated: animated,
+                         color: Theme.working.nsColor(in: palette, dark: scheme == .dark).cgColor)
             .frame(width: size, height: size)
+    }
+}
+
+private struct SpinnerLayerView: NSViewRepresentable {
+    var size: CGFloat
+    var lineWidth: CGFloat
+    var animated: Bool
+    var color: CGColor
+
+    func makeNSView(context: Context) -> SpinnerNSView { SpinnerNSView() }
+
+    func updateNSView(_ view: SpinnerNSView, context: Context) {
+        view.configure(size: size, lineWidth: lineWidth, animated: animated, color: color)
+    }
+}
+
+final class SpinnerNSView: NSView {
+    private let track = CAShapeLayer()
+    private let arc = CAShapeLayer()
+    private var animated = true
+    private static let spinKey = "spin"
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        for shape in [track, arc] {
+            shape.fillColor = nil
+            shape.lineCap = .round
+            layer?.addSublayer(shape)
         }
+        arc.strokeEnd = 0.3
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override var isFlipped: Bool { true }
+
+    func configure(size: CGFloat, lineWidth: CGFloat, animated: Bool, color: CGColor) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        let path = CGPath(ellipseIn: bounds.insetBy(dx: lineWidth / 2, dy: lineWidth / 2), transform: nil)
+        for shape in [track, arc] {
+            shape.frame = bounds
+            shape.path = path
+            shape.lineWidth = lineWidth
+        }
+        track.strokeColor = color.copy(alpha: color.alpha * 0.22)
+        arc.strokeColor = color
+        CATransaction.commit()
+        self.animated = animated
+        updateSpin()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateSpin()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        let scale = window?.backingScaleFactor ?? 2
+        track.contentsScale = scale
+        arc.contentsScale = scale
+    }
+
+    private func updateSpin() {
+        let spinning = animated && window != nil
+        if !spinning {
+            arc.removeAnimation(forKey: Self.spinKey)
+            arc.transform = CATransform3DMakeRotation(.pi / 2, 0, 0, 1)   // Arc starting at the top.
+            return
+        }
+        guard arc.animation(forKey: Self.spinKey) == nil else { return }
+        arc.transform = CATransform3DIdentity
+        let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+        spin.fromValue = 0
+        spin.toValue = 2 * Double.pi
+        spin.duration = 0.9
+        spin.repeatCount = .infinity
+        spin.isRemovedOnCompletion = false   // Survives the window or app going inactive.
+        arc.add(spin, forKey: Self.spinKey)
     }
 }
 

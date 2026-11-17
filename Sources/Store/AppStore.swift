@@ -10,6 +10,8 @@ protocol TerminalBackend: AnyObject {
     func terminate(_ terminalID: UUID)
     /// A profile's theme changed; recolor its terminals.
     func themeDidChange(forProfile profileID: UUID)
+    /// The rows the terminal shows right now, or nil when it is not running.
+    func screenText(_ terminalID: UUID) -> String?
 }
 
 /// Single source of truth shared by every window. Each window shows one profile (see `WindowContext`).

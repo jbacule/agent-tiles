@@ -22,6 +22,10 @@ enum AgentMonitoring {
     private static var lastTool: [UUID: String] = [:]
     /// Questions from the last `AskUserQuestion` call, per terminal.
     private static var lastQuestions: [UUID: [AgentQuestion]] = [:]
+    /// When each hook terminal last sent an event.
+    private static var lastHookEvent: [UUID: Date] = [:]
+    /// Working terminals whose screen lacked Claude's spinner at the last check (see `settleStuckTurns`).
+    private static var spinnerMissing: Set<UUID> = []
 
     // Providers. Swap these when a real source is available.
     static var usageProvider: UsageProvider = ClaudeOAuthUsageProvider()
@@ -141,7 +145,9 @@ enum AgentMonitoring {
         guard let store else { return }
         hookTerminals.formIntersection(store.terminals.keys)
         lastTool = lastTool.filter { store.terminals[$0.key] != nil }
+        lastHookEvent = lastHookEvent.filter { store.terminals[$0.key] != nil }
         heuristics?.tick()
+        settleStuckTurns(store)
         notifier?.updateBadge()
         syncTitles(store)
     }
@@ -168,12 +174,43 @@ enum AgentMonitoring {
         }
     }
 
+    /// Seconds without a hook event before a working terminal's screen is checked.
+    static let hookSilence: TimeInterval = 30
+    private static var lastStuckCheck: Date = .distantPast
+
+    /// Claude Code sends no hook when a turn is interrupted (Esc) or dies on an API error, so the terminal
+    /// would stay "working" forever, and its spinner with it. A turn in progress always shows "esc to
+    /// interrupt" under Claude's spinner; when a hook terminal has been quiet for a while and two checks
+    /// in a row don't find it on screen, the turn is over and Claude waits for a prompt.
+    private static func settleStuckTurns(_ store: AppStore) {
+        guard Date().timeIntervalSince(lastStuckCheck) >= 5 else { return }
+        lastStuckCheck = .now
+        var missing: Set<UUID> = []
+        for (id, terminal) in store.terminals where terminal.state == .working && hookTerminals.contains(id) {
+            guard let last = lastHookEvent[id], Date().timeIntervalSince(last) >= hookSilence,
+                  let screen = store.backend?.screenText(id), turnLooksOver(screen: screen) else { continue }
+            if spinnerMissing.contains(id) {
+                lastTool[id] = nil
+                store.update(id, state: .idle)
+            } else {
+                missing.insert(id)
+            }
+        }
+        spinnerMissing = missing
+    }
+
+    /// Whether Claude's screen shows no turn in progress.
+    static func turnLooksOver(screen: String) -> Bool {
+        !screen.localizedCaseInsensitiveContains("esc to interrupt")
+    }
+
     // MARK: Hook events
 
     static func handle(_ event: HookEvent) {
         guard let store, let terminal = store.terminals[event.terminalID] else { return }
         let id = event.terminalID
         hookTerminals.insert(id)
+        lastHookEvent[id] = .now
         // Events from a subagent don't change the main agent's turn state, except tool activity.
         let isSubagent = event.payload["agent_id"] != nil
 

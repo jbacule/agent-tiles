@@ -53,6 +53,14 @@ final class PTYBackend: NSObject, TerminalBackend {
         }
     }
 
+    func screenText(_ terminalID: UUID) -> String? {
+        // The bottom rows of the buffer, not the rows in view: the user may have scrolled back.
+        guard let terminal = views[terminalID]?.getTerminal() else { return nil }
+        let lines = String(decoding: terminal.getBufferAsData(), as: UTF8.self)
+            .split(separator: "\n", omittingEmptySubsequences: false)
+        return lines.suffix(terminal.rows + 1).joined(separator: "\n")
+    }
+
     func fontSizeDidChange() {
         let font = TerminalFontSize.font
         for view in views.values { view.font = font }
