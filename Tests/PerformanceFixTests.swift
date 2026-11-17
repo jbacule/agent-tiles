@@ -60,4 +60,31 @@ struct LocalUsageStreamingTests {
         try handle.close()
         #expect(await scanner.scan(accountDirectory: account).input == 115)
     }
+
+    @Test func scanningAnotherAccountKeepsThisAccountsProgress() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("usage-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: base) }
+        var logs: [URL] = []
+        for name in ["a", "b"] {
+            let folder = base.appendingPathComponent("\(name)/projects/p", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let log = folder.appendingPathComponent("s1.jsonl")
+            try (line("\(name)1", tokens: 10, at: .now) + "\n").write(to: log, atomically: true, encoding: .utf8)
+            logs.append(log)
+        }
+        let a = base.appendingPathComponent("a"), b = base.appendingPathComponent("b")
+        let scanner = LocalUsageScanner()
+        #expect(await scanner.scan(accountDirectory: a).input == 10)
+        #expect(await scanner.scan(accountDirectory: b).input == 10)
+
+        // Rewrite A's first line in place (same length, different count) and append a line. A scan that
+        // re-read A from the start would count 90 + 5; one that kept its place counts 10 + 5.
+        let rewritten = line("a1", tokens: 90, at: .now) + "\n"
+        let handle = try FileHandle(forUpdating: logs[0])
+        try handle.write(contentsOf: Data(rewritten.utf8))
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data((line("a2", tokens: 5, at: .now) + "\n").utf8))
+        try handle.close()
+        #expect(await scanner.scan(accountDirectory: a).input == 15)
+    }
 }

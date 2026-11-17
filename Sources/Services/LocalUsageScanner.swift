@@ -56,7 +56,10 @@ actor LocalUsageScanner {
             files[path] = state
             merged.merge(state.entries) { first, _ in first }
         }
-        files = files.filter { seen.contains($0.key) }
+        // Forget logs of this account that are gone or too old, but keep other accounts' progress: dropping
+        // it made every scan of one account re-read every other account's logs from the start.
+        let prefix = root.path + "/"
+        files = files.filter { !$0.key.hasPrefix(prefix) || seen.contains($0.key) }
 
         var usage = LocalUsage(days: (0..<Self.dayCount).compactMap { offset in
             calendar.date(byAdding: .day, value: offset, to: start).map { LocalUsage.Day(date: $0, tokens: 0) }
@@ -90,7 +93,10 @@ actor LocalUsageScanner {
             let more: Bool = autoreleasepool {
                 guard let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty else { return false }
                 buffer.append(chunk)
-                guard let lastNewline = buffer.lastIndex(of: 0x0A) else { return true }
+                // Look for the newline in the new chunk only: a multi-megabyte line (a pasted image) would
+                // otherwise be searched again for every chunk it spans.
+                guard let lastNewline = buffer[(buffer.endIndex - chunk.count)...].lastIndex(of: 0x0A)
+                else { return true }
                 let complete = buffer[buffer.startIndex...lastNewline]
                 state.offset += UInt64(complete.count)
                 for line in complete.split(separator: 0x0A) { consume(line, into: &state) }
