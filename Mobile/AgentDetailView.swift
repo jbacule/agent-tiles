@@ -171,10 +171,16 @@ struct AgentDetailView: View {
                         }
                         let results = Dictionary(entries.compactMap { e in e.parentID.map { ($0, e) } },
                                                  uniquingKeysWith: { _, last in last })
-                        let lastTool = entries.last(where: { $0.kind == .tool })?.id
-                        ForEach(entries.filter { $0.kind != .result }) { entry in
+                        let lastTool = entries.last(where: { $0.kind == .tool && $0.subagent == nil })?.id
+                        // Subagent steps go inside their Agent card; its status entry says whether it's done.
+                        let steps = Dictionary(grouping: entries.filter { $0.subagent != nil && $0.kind != .note && $0.kind != .result },
+                                               by: { $0.subagent! })
+                        let finished = Dictionary(entries.compactMap { e in e.subagent.flatMap { s in e.finished.map { (s, $0) } } },
+                                                  uniquingKeysWith: { _, last in last })
+                        ForEach(entries.filter { $0.kind != .result && $0.subagent == nil }) { entry in
                             EntryView(entry: entry, result: results[entry.id],
-                                      running: agent.state == .working && entry.id == lastTool && results[entry.id] == nil)
+                                      running: agent.state == .working && entry.id == lastTool && results[entry.id] == nil,
+                                      steps: steps[entry.id], finished: finished[entry.id], agentWorking: agent.state == .working)
                         }
                     } else {
                         HStack(spacing: 10) {
@@ -398,6 +404,10 @@ private struct EntryView: View {
     let entry: RemoteEntry
     var result: RemoteEntry?
     var running = false
+    /// For an Agent/Task call: the subagent's steps and whether it's done.
+    var steps: [RemoteEntry]?
+    var finished: Bool?
+    var agentWorking = false
 
     var body: some View {
         switch entry.kind {
@@ -420,6 +430,8 @@ private struct EntryView: View {
                 if let images = entry.images { ImageGallery(images: images) }
             }
                 .frame(maxWidth: .infinity, alignment: .leading)
+        case .tool where entry.tool == "Agent" || entry.tool == "Task":
+            SubagentCard(entry: entry, result: result, steps: steps ?? [], finished: finished, agentWorking: agentWorking)
         case .tool:
             ToolCard(entry: entry, result: result, running: running, icon: Self.icon(entry.tool))
         case .result:
@@ -432,7 +444,7 @@ private struct EntryView: View {
         }
     }
 
-    private static func icon(_ tool: String?) -> String {
+    static func icon(_ tool: String?) -> String {
         switch tool {
         case "Bash": "terminal"
         case "Read": "doc.text"
@@ -443,6 +455,109 @@ private struct EntryView: View {
         case "TodoWrite": "checklist"
         default: "wrench.and.screwdriver"
         }
+    }
+}
+
+/// A subagent like the terminal shows it: its task, "Running · 5 tool uses" or "Done · 12 tool uses · 1m 4s", and its
+/// latest steps nested under it ("+9 more tool uses" above them). Tap to see every step and its final report.
+private struct SubagentCard: View {
+    let entry: RemoteEntry
+    let result: RemoteEntry?
+    let steps: [RemoteEntry]
+    let finished: Bool?
+    let agentWorking: Bool
+    @State private var expanded = false
+
+    private var tools: [RemoteEntry] { steps.filter { $0.kind == .tool } }
+    private var done: Bool { finished ?? (result != nil || !agentWorking) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "person.2")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 14)
+                (Text("Agent").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.fg)
+                    + Text(entry.text.isEmpty ? "" : "  " + entry.text).font(.system(size: 13)).foregroundStyle(Theme.muted))
+                    .lineLimit(expanded ? nil : 2)
+                Spacer(minLength: 4)
+            }
+            HStack(spacing: 6) {
+                if done {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.done)
+                } else {
+                    ProgressView().controlSize(.mini).tint(Theme.working)
+                }
+                Text(statusLine)
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(done ? Theme.muted : Theme.working)
+            }
+            if !steps.isEmpty { stepList }
+            if expanded, let result, !result.text.isEmpty {
+                Text(result.text)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.muted)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bg))
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.pane))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(done ? Theme.line : Theme.working.opacity(0.45)))
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() } }
+    }
+
+    private var statusLine: String {
+        let count = tools.count
+        var parts = [done ? "Done" : "Running", "\(count) tool use\(count == 1 ? "" : "s")"]
+        // Up to its last step: a background subagent's result arrives as soon as it starts.
+        let end = [result?.date, steps.last?.date].compactMap { $0 }.max()
+        if done, let start = entry.date, let end, end.timeIntervalSince(start) >= 1 {
+            parts.append(Durations.short(end.timeIntervalSince(start)))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// `/Users/…/agent-tiles/Shared/RemoteProtocol.swift` → `Shared/RemoteProtocol.swift`.
+    static func short(_ text: String) -> String {
+        guard text.hasPrefix("/"), !text.contains(" ") else { return text }
+        let parts = text.split(separator: "/")
+        return parts.count > 2 ? parts.suffix(2).joined(separator: "/") : text
+    }
+
+    /// Collapsed: the last 3 tool uses. Expanded: every step, with the subagent's own messages.
+    private var stepList: some View {
+        let shown = expanded ? steps : Array(tools.suffix(3))
+        let hidden = expanded ? 0 : tools.count - shown.count
+        return VStack(alignment: .leading, spacing: 5) {
+            if hidden > 0 {
+                Text("+\(hidden) more tool use\(hidden == 1 ? "" : "s")")
+                    .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+            }
+            ForEach(shown) { step in
+                if step.kind == .tool {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: EntryView.icon(step.tool))
+                            .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Theme.faint).frame(width: 12)
+                        (Text(step.tool ?? "Tool").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Theme.muted)
+                            + Text(step.text.isEmpty ? "" : "  " + Self.short(step.text)).font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(Theme.faint))
+                            .lineLimit(expanded ? 3 : 1)
+                    }
+                } else if step.kind == .assistant {
+                    Text(step.text)
+                        .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                        .lineLimit(expanded ? 12 : 2)
+                }
+            }
+        }
+        .padding(.leading, 10)
+        .overlay(alignment: .leading) { Theme.line2.frame(width: 1.5) }
     }
 }
 

@@ -203,8 +203,16 @@ final class RemoteClient {
                 transcripts[agentID] = entries
             } else {
                 var list = transcripts[agentID] ?? []
-                let known = Set(list.suffix(200).map(\.id))
-                list.append(contentsOf: entries.filter { !known.contains($0.id) })
+                // A repeated id updates the entry (a subagent's status going from running to done).
+                var index = Dictionary(list.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { _, last in last })
+                for entry in entries {
+                    if let i = index[entry.id] {
+                        list[i] = entry
+                    } else {
+                        index[entry.id] = list.count
+                        list.append(entry)
+                    }
+                }
                 if list.count > 600 { list.removeFirst(list.count - 600) }
                 transcripts[agentID] = list
             }

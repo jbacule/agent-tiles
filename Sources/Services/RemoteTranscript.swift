@@ -13,11 +13,16 @@ struct RemoteTranscript {
 
     /// Tool-use id → (entry id, tool name), for attaching results.
     private var tools: [String: (entry: String, name: String)] = [:]
+    /// A subagent's own transcript is all sidechain lines; the main one skips them.
+    var includeSidechain = false
+
+    /// The entry of the tool call `useID`, e.g. the `Agent` call a subagent belongs to.
+    func toolEntryID(_ useID: String) -> String? { tools[useID]?.entry }
 
     mutating func entries(from line: Data) -> [RemoteEntry] {
         guard let obj = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
               let type = obj["type"] as? String, type == "user" || type == "assistant",
-              obj["isSidechain"] as? Bool != true,
+              includeSidechain || obj["isSidechain"] as? Bool != true,
               let message = obj["message"] as? [String: Any] else { return [] }
         let uuid = obj["uuid"] as? String ?? UUID().uuidString
         let date = (obj["timestamp"] as? String).flatMap { try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) }

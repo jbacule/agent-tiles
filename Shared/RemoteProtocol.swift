@@ -132,10 +132,14 @@ struct RemoteEntry: Codable, Equatable, Identifiable, Sendable {
     /// Pictures in this item (JPEG, at most 1600px): ones you attached, ones a tool returned (a screenshot, an image
     /// it read), and image files Claude's reply names.
     var images: [Data]?
+    /// Set on a subagent's own steps: the id of the `Agent`/`Task` tool entry that started it. The phone nests them
+    /// in that card. An entry `<agent>-status` (kind `.note`, `finished` set) says whether the subagent is done.
+    var subagent: String?
+    var finished: Bool?
 
     init(id: String, kind: Kind, text: String, tool: String? = nil, date: Date? = nil, detail: String? = nil,
          detailKind: DetailKind? = nil, parentID: String? = nil, isError: Bool? = nil, model: String? = nil,
-         contextTokens: Int? = nil, images: [Data]? = nil) {
+         contextTokens: Int? = nil, images: [Data]? = nil, subagent: String? = nil, finished: Bool? = nil) {
         self.id = id
         self.kind = kind
         self.text = text
@@ -148,6 +152,8 @@ struct RemoteEntry: Codable, Equatable, Identifiable, Sendable {
         self.model = model
         self.contextTokens = contextTokens
         self.images = images
+        self.subagent = subagent
+        self.finished = finished
     }
 }
 

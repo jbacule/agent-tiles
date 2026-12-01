@@ -363,10 +363,13 @@ final class RemoteServer {
         }
         client.tail = tail
         let reset = client.needsReset
-        guard reset || !lines.isEmpty else { return }
+        let subagentsChanged = !reset && client.watching != nil && hasSubagents(tail.url)
+        guard reset || !lines.isEmpty || subagentsChanged else { return }
         if reset { client.parser = RemoteTranscript() }
         var entries = lines.flatMap { client.parser.entries(from: $0) }
         if reset, entries.count > Self.transcriptLimit { entries = Array(entries.suffix(Self.transcriptLimit)) }
+        if reset { client.subagents.removeAll() }
+        entries += subagentEntries(for: client, transcript: tail.url)
         // Only the entries actually sent get their pictures scaled down (it's the slow part of a first load).
         for i in entries.indices where entries[i].images != nil {
             let scaled = entries[i].images!.compactMap(RemoteImages.thumbnail)
@@ -379,6 +382,64 @@ final class RemoteServer {
     }
 
     private static let transcriptLimit = 400
+
+    // MARK: Subagents
+
+    /// `<project folder>/<sessionId>/subagents`, where Claude keeps each subagent's transcript and info.
+    private static func subagentsFolder(_ transcript: URL) -> URL {
+        transcript.deletingPathExtension().appendingPathComponent("subagents", isDirectory: true)
+    }
+
+    private func hasSubagents(_ transcript: URL) -> Bool {
+        FileManager.default.fileExists(atPath: Self.subagentsFolder(transcript).path)
+    }
+
+    /// New steps of each subagent, tagged with the `Agent` call that started it, plus a status entry when it starts
+    /// or finishes. The subagent's own prompt is left out (the card shows its description).
+    private func subagentEntries(for client: Client, transcript: URL) -> [RemoteEntry] {
+        let dir = Self.subagentsFolder(transcript)
+        guard let files = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return [] }
+        var out: [RemoteEntry] = []
+        for name in files.sorted() where name.hasPrefix("agent-") && name.hasSuffix(".meta.json") {
+            let agentID = String(name.dropFirst("agent-".count).dropLast(".meta.json".count))
+            guard let data = FileManager.default.contents(atPath: dir.appendingPathComponent(name).path),
+                  let meta = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+            var sub = client.subagents[agentID]
+            if sub == nil {
+                guard let useID = meta["toolUseId"] as? String, let parent = client.parser.toolEntryID(useID) else { continue }
+                var parser = RemoteTranscript()
+                parser.includeSidechain = true
+                let file = dir.appendingPathComponent("agent-\(agentID).jsonl")
+                sub = SubagentFollower(follower: RemoteTranscriptFollower(url: file, sessionID: agentID), parser: parser,
+                                       parent: parent)
+            }
+            guard var s = sub else { continue }
+            let finished = meta["finished"] as? Bool ?? false
+            if s.finished != finished {
+                s.finished = finished
+                out.append(RemoteEntry(id: "\(agentID)-status", kind: .note, text: meta["agentType"] as? String ?? "",
+                                       subagent: s.parent, finished: finished))
+            }
+            for line in s.follower.read() ?? [] {
+                for var entry in s.parser.entries(from: line) where entry.kind != .user {
+                    entry.id = agentID + "-" + entry.id
+                    entry.parentID = entry.parentID.map { agentID + "-" + $0 }
+                    entry.subagent = s.parent
+                    out.append(entry)
+                }
+            }
+            client.subagents[agentID] = s
+        }
+        return out
+    }
+
+    struct SubagentFollower {
+        var follower: RemoteTranscriptFollower
+        var parser: RemoteTranscript
+        /// The `Agent` tool entry in the main conversation.
+        let parent: String
+        var finished: Bool?
+    }
 
     // MARK: Terminal mirror
 
@@ -501,6 +562,8 @@ final class RemoteServer {
         var watching: UUID?
         var tail: RemoteTranscriptFollower?
         var parser = RemoteTranscript()
+        /// Subagents of the watched session, by agent id.
+        var subagents: [String: SubagentFollower] = [:]
         var needsReset = false
         /// An empty reset was sent while the agent had no transcript yet.
         var sentEmpty = false
