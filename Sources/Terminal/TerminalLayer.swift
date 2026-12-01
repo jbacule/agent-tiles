@@ -108,6 +108,11 @@ final class PTYBackend: NSObject, TerminalBackend {
         views[terminalID]?.send(txt: text)
     }
 
+    /// Text as a paste (bracketed when the program asked), as a file drop types it.
+    func paste(_ text: String, to terminalID: UUID) {
+        views[terminalID]?.pasteText(text)
+    }
+
     /// Raw bytes to the program, e.g. keys typed in the iPhone's mirror of this terminal.
     func send(bytes: Data, to terminalID: UUID) {
         views[terminalID]?.send(data: ArraySlice(bytes))

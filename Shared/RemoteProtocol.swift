@@ -129,10 +129,13 @@ struct RemoteEntry: Codable, Equatable, Identifiable, Sendable {
     /// On the first entry of each Claude reply: the model and how many tokens of context it used.
     var model: String?
     var contextTokens: Int?
+    /// Pictures in this item (JPEG, at most 1600px): ones you attached, ones a tool returned (a screenshot, an image
+    /// it read), and image files Claude's reply names.
+    var images: [Data]?
 
     init(id: String, kind: Kind, text: String, tool: String? = nil, date: Date? = nil, detail: String? = nil,
          detailKind: DetailKind? = nil, parentID: String? = nil, isError: Bool? = nil, model: String? = nil,
-         contextTokens: Int? = nil) {
+         contextTokens: Int? = nil, images: [Data]? = nil) {
         self.id = id
         self.kind = kind
         self.text = text
@@ -144,6 +147,7 @@ struct RemoteEntry: Codable, Equatable, Identifiable, Sendable {
         self.isError = isError
         self.model = model
         self.contextTokens = contextTokens
+        self.images = images
     }
 }
 
@@ -154,6 +158,9 @@ enum RemoteAction: Codable, Sendable {
     case answer(agentID: UUID, decision: RemoteDecision)
     /// Typed into the agent's terminal. While it's working Claude queues it for after the current turn.
     case sendPrompt(agentID: UUID, text: String)
+    /// A prompt with files from the phone: the Mac saves them and types their paths before the text, like dropping
+    /// files on the terminal (Claude takes an image path as an attached image).
+    case sendFiles(agentID: UUID, text: String, files: [RemoteFile])
     /// Esc: stops the current turn, like pressing Esc in the terminal.
     case interrupt(agentID: UUID)
     /// Streams this agent's conversation (`RemoteMessage.transcript`); nil stops.
@@ -164,6 +171,11 @@ enum RemoteAction: Codable, Sendable {
     case input(agentID: UUID, data: Data)
     case stop(agentID: UUID)
     case start(projectID: UUID, prompt: String?, worktree: Bool)
+}
+
+struct RemoteFile: Codable, Sendable {
+    var name: String
+    var data: Data
 }
 
 enum RemoteDecision: String, Codable, Sendable {
@@ -215,7 +227,8 @@ struct LineBuffer {
     private var buffer = Data()
 
     /// Appends bytes and returns the complete lines. Returns nil when a line grows past `limit` (a broken peer).
-    mutating func append(_ data: Data, limit: Int = 4_000_000) -> [Data]? {
+    /// The default fits a few attached photos or a conversation with pictures.
+    mutating func append(_ data: Data, limit: Int = 64_000_000) -> [Data]? {
         buffer.append(data)
         var lines: [Data] = []
         while let nl = buffer.firstIndex(of: 0x0A) {

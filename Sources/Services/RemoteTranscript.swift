@@ -30,6 +30,7 @@ struct RemoteTranscript {
         }
 
         var out: [RemoteEntry] = []
+        var userImages: [Data] = []
         for (i, block) in blocks.enumerated() {
             let id = "\(uuid)-\(i)"
             switch (type, block["type"] as? String) {
@@ -37,12 +38,18 @@ struct RemoteTranscript {
                 guard obj["isMeta"] as? Bool != true, let text = block["text"] as? String,
                       let entry = Self.userEntry(text, id: id, date: date) else { continue }
                 out.append(entry)
+            case ("user", "image"):
+                if let data = Self.imageData(block) { userImages.append(data) }
             case ("user", "tool_result"):
                 if let entry = result(block, id: id, date: date) { out.append(entry) }
             case ("assistant", "text"):
                 guard let text = (block["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
                       !text.isEmpty else { continue }
-                out.append(RemoteEntry(id: id, kind: .assistant, text: Self.clip(text, Self.maxText), date: date))
+                var entry = RemoteEntry(id: id, kind: .assistant, text: Self.clip(text, Self.maxText), date: date)
+                // Raw file data here; `RemoteServer` scales pictures down before sending.
+                let files = RemoteImages.paths(in: text).compactMap { FileManager.default.contents(atPath: $0) }
+                if !files.isEmpty { entry.images = files }
+                out.append(entry)
             case ("assistant", "tool_use"):
                 let name = block["name"] as? String ?? "Tool"
                 let input = block["input"] as? [String: Any] ?? [:]
@@ -52,6 +59,13 @@ struct RemoteTranscript {
                 out.append(entry)
             default:
                 continue
+            }
+        }
+        if !userImages.isEmpty {
+            if let i = out.firstIndex(where: { $0.kind == .user }) {
+                out[i].images = userImages
+            } else {
+                out.insert(RemoteEntry(id: "\(uuid)-images", kind: .user, text: "", date: date, images: userImages), at: 0)
             }
         }
         if type == "assistant", !out.isEmpty {
@@ -70,14 +84,24 @@ struct RemoteTranscript {
         guard let useID = block["tool_use_id"] as? String, let tool = tools[useID] else { return nil }
         let isError = block["is_error"] as? Bool ?? false
         var text = ""
+        var images: [Data] = []
         if let s = block["content"] as? String {
             text = s
         } else if let items = block["content"] as? [[String: Any]] {
-            text = items.map { item in
-                item["type"] as? String == "image" ? "[Image]" : (item["text"] as? String ?? "")
+            text = items.compactMap { item in
+                if item["type"] as? String == "image" {
+                    if let data = Self.imageData(item) { images.append(data) }
+                    return nil
+                }
+                return item["text"] as? String
             }.joined(separator: "\n")
         }
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !images.isEmpty {
+            // A screenshot or an image Claude read: the picture is the output.
+            return RemoteEntry(id: id, kind: .result, text: text.isEmpty ? "" : Self.preview(text), date: date,
+                               parentID: tool.entry, isError: isError, images: images)
+        }
         if !isError {
             switch tool.name {
             case "Read":
@@ -91,6 +115,13 @@ struct RemoteTranscript {
         }
         return RemoteEntry(id: id, kind: .result, text: Self.preview(text), date: date, parentID: tool.entry,
                            isError: isError)
+    }
+
+    /// The bytes of an image block (`{"type":"image","source":{"type":"base64","data":…}}`).
+    private static func imageData(_ block: [String: Any]) -> Data? {
+        guard let source = block["source"] as? [String: Any], source["type"] as? String == "base64",
+              let base64 = source["data"] as? String else { return nil }
+        return Data(base64Encoded: base64)
     }
 
     /// The first lines of an output, with a count of the rest.
@@ -159,7 +190,7 @@ struct RemoteTranscript {
     // MARK: Prompts
 
     private static func userEntry(_ raw: String, id: String, date: Date?) -> RemoteEntry? {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = spacingImageLabels(raw).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         if text.hasPrefix("[Request interrupted") {
             return RemoteEntry(id: id, kind: .note, text: "Interrupted", date: date)
@@ -171,6 +202,23 @@ struct RemoteTranscript {
             return RemoteEntry(id: id, kind: .user, text: args.isEmpty ? String(name) : "\(name) \(args)", date: date)
         }
         return RemoteEntry(id: id, kind: .user, text: clip(text, maxText), date: date)
+    }
+
+    /// Keeps Claude Code's `[Image #2]` labels (the phone shows them as chips, as the terminal prompt does) but
+    /// puts a space after each one: Claude stores `[Image #2]Here's…`.
+    private static func spacingImageLabels(_ text: String) -> String {
+        var out = text
+        var from = out.startIndex
+        while let open = out.range(of: "[Image #", range: from..<out.endIndex),
+              let close = out.range(of: "]", range: open.upperBound..<out.endIndex) {
+            from = close.upperBound
+            guard out[open.upperBound..<close.lowerBound].allSatisfy(\.isNumber) else { continue }
+            if close.upperBound < out.endIndex, !out[close.upperBound].isWhitespace {
+                out.insert(" ", at: close.upperBound)
+                from = out.index(after: close.upperBound)
+            }
+        }
+        return out
     }
 
     /// The trimmed text between `<name>` and `</name>`.

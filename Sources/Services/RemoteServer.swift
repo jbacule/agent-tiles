@@ -258,6 +258,8 @@ final class RemoteServer {
             return nil
         case .sendPrompt(let agentID, let text):
             return sendPrompt(text, to: agentID, store: store)
+        case .sendFiles(let agentID, let text, let files):
+            return sendFiles(files, text: text, to: agentID, store: store)
         case .interrupt(let agentID):
             guard let t = store.terminals[agentID], t.isAgent else { return "That agent has stopped." }
             guard t.state == .working else { return "The agent isn't working on anything." }
@@ -303,6 +305,27 @@ final class RemoteServer {
         return nil
     }
 
+    /// Saves the files, pastes their paths (as a drop on the terminal would) and the text, then presses Return.
+    private func sendFiles(_ files: [RemoteFile], text raw: String, to agentID: UUID, store: AppStore) -> String? {
+        guard let t = store.terminals[agentID], t.isAgent else { return "That agent has stopped." }
+        if t.state == .needsYou { return "Answer the agent's request first." }
+        guard !files.isEmpty else { return sendPrompt(raw, to: agentID, store: store) }
+        let urls: [URL]
+        do { urls = try RemoteImages.saveUploads(files) } catch {
+            return "Couldn't save the files on your Mac: \(error.localizedDescription)"
+        }
+        let paths = urls.map { TerminalFileDrop.escape($0.path) }.joined(separator: " ")
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\r", with: "")
+        guard let backend = TerminalLayer.backend else { return "Agent Tiles isn't ready." }
+        backend.paste(paths + " ", to: agentID)
+        // Claude turns each image path into an attachment as it arrives; give it a moment before the text and Return.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            if !text.isEmpty { backend.paste(text, to: agentID) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { backend.send("\r", to: agentID) }
+        }
+        return nil
+    }
+
     // MARK: Conversation
 
     private func pushTranscripts() {
@@ -344,6 +367,11 @@ final class RemoteServer {
         if reset { client.parser = RemoteTranscript() }
         var entries = lines.flatMap { client.parser.entries(from: $0) }
         if reset, entries.count > Self.transcriptLimit { entries = Array(entries.suffix(Self.transcriptLimit)) }
+        // Only the entries actually sent get their pictures scaled down (it's the slow part of a first load).
+        for i in entries.indices where entries[i].images != nil {
+            let scaled = entries[i].images!.compactMap(RemoteImages.thumbnail)
+            entries[i].images = scaled.isEmpty ? nil : scaled
+        }
         client.needsReset = false
         client.sentEmpty = true
         guard reset || !entries.isEmpty else { return }

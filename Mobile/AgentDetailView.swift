@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 /// One agent, two ways: Terminal mirrors its Mac terminal live (tap to type, with Esc, Tab and arrows), and Chat
 /// shows its conversation (prompts, replies, tool calls) with a message box. While Claude works, a chat message is
@@ -8,6 +9,10 @@ struct AgentDetailView: View {
     @Environment(\.dismiss) private var dismiss
     let agentID: UUID
     @State private var prompt = ""
+    @State private var attachments: [PendingAttachment] = []
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var pickingPhotos = false
+    @State private var pickingFiles = false
     @State private var busy = false
     @State private var error: String?
     @State private var confirmStop = false
@@ -40,7 +45,17 @@ struct AgentDetailView: View {
             }
         }
         .background(Theme.panel.ignoresSafeArea())
-        .onAppear { follow(mode) }
+        .onAppear {
+            follow(mode)
+            #if DEBUG
+            // Simulator testing: `SIMCTL_CHILD_AGENT_TILES_ATTACH=/a.png,/b.pdf` fills the message box's attachments.
+            for path in (ProcessInfo.processInfo.environment["AGENT_TILES_ATTACH"] ?? "").split(separator: ",") {
+                if case .success(let item) = PendingAttachment.file(at: URL(fileURLWithPath: String(path))) {
+                    attachments.append(item)
+                }
+            }
+            #endif
+        }
         .onChange(of: mode) { _, new in follow(new) }
         .onDisappear {
             client.watch(nil)
@@ -254,32 +269,98 @@ struct AgentDetailView: View {
     }
 
     private func composer(_ agent: RemoteAgent) -> some View {
-        let empty = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let empty = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty
         let working = agent.state == .working
-        return HStack(alignment: .bottom, spacing: 8) {
-            TextField(working ? "Queue a message for Claude…" : "Message Claude…", text: $prompt, axis: .vertical)
-                .lineLimit(1...6)
-                .font(.system(size: 15.5))
-                .foregroundStyle(Theme.fg)
-                .tint(Theme.accent)
-                .focused($promptFocused)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 20).fill(Theme.raise))
-                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(promptFocused ? Theme.accent : Theme.line2))
-            if working && empty {
-                roundButton("stop.fill", label: "Interrupt", fill: Theme.error.opacity(0.15), ink: Theme.error) {
-                    run(.interrupt(agentID: agent.id))
+        return VStack(alignment: .leading, spacing: 6) {
+            if !attachments.isEmpty { AttachmentStrip(attachments: $attachments, firstImageNumber: nextImageNumber) }
+            HStack(alignment: .bottom, spacing: 8) {
+                Menu {
+                    Button { pickingPhotos = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
+                    Button { pickingFiles = true } label: { Label("Files", systemImage: "folder") }
+                } label: {
+                    Image(systemName: "paperclip")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.muted)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(Theme.raise))
                 }
-            } else {
-                roundButton("arrow.up", label: "Send", fill: empty ? Theme.raise : Theme.accent,
-                            ink: empty ? Theme.faint : Theme.accentInk) {
-                    let text = prompt
-                    run(.sendPrompt(agentID: agent.id, text: text)) { prompt = "" }
+                .accessibilityLabel("Attach")
+                TextField(working ? "Queue a message for Claude…" : "Message Claude…", text: $prompt, axis: .vertical)
+                    .lineLimit(1...6)
+                    .font(.system(size: 15.5))
+                    .foregroundStyle(Theme.fg)
+                    .tint(Theme.accent)
+                    .focused($promptFocused)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 20).fill(Theme.raise))
+                    .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(promptFocused ? Theme.accent : Theme.line2))
+                if working && empty {
+                    roundButton("stop.fill", label: "Interrupt", fill: Theme.error.opacity(0.15), ink: Theme.error) {
+                        run(.interrupt(agentID: agent.id))
+                    }
+                } else {
+                    roundButton("arrow.up", label: "Send", fill: empty ? Theme.raise : Theme.accent,
+                                ink: empty ? Theme.faint : Theme.accentInk) {
+                        send(to: agent)
+                    }
+                    .disabled(empty)
                 }
-                .disabled(empty)
             }
         }
         .disabled(busy || client.status != .connected)
+        .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .images)
+        .onChange(of: photoItems) { _, items in loadPhotos(items) }
+        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            for url in urls {
+                switch PendingAttachment.file(at: url) {
+                case .success(let item): add(item)
+                case .failure(let e): error = e.message
+                }
+            }
+        }
+    }
+
+    /// Claude numbers pictures per session (`[Image #3]`); the next one gets the number after those already sent.
+    private var nextImageNumber: Int {
+        (client.transcripts[agentID] ?? []).filter { $0.kind == .user }.reduce(0) { $0 + ($1.images?.count ?? 0) } + 1
+    }
+
+    private func send(to agent: RemoteAgent) {
+        let text = prompt
+        if attachments.isEmpty {
+            run(.sendPrompt(agentID: agent.id, text: text)) { prompt = "" }
+        } else {
+            let files = attachments.map { RemoteFile(name: $0.name, data: $0.data) }
+            run(.sendFiles(agentID: agent.id, text: text, files: files)) {
+                prompt = ""
+                attachments = []
+            }
+        }
+    }
+
+    private func loadPhotos(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty else { return }
+        photoItems = []
+        Task {
+            for (i, item) in items.enumerated() {
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let photo = PendingAttachment.photo(data, index: attachments.count + i + 1) else {
+                    error = "Couldn't load a photo."
+                    continue
+                }
+                add(photo)
+            }
+        }
+    }
+
+    private func add(_ item: PendingAttachment) {
+        let total = attachments.reduce(0) { $0 + $1.data.count } + item.data.count
+        guard total <= PendingAttachment.maxTotalBytes else {
+            error = "Attachments are limited to 40 MB per message."
+            return
+        }
+        attachments.append(item)
     }
 
     private func roundButton(_ symbol: String, label: String, fill: ThemeColor, ink: ThemeColor,
@@ -323,13 +404,21 @@ private struct EntryView: View {
         case .user:
             HStack {
                 Spacer(minLength: 48)
-                ProseText(text: entry.text)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 16).fill(Theme.accent.opacity(0.22)))
-                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.accent.opacity(0.35)))
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let images = entry.images { ImageGallery(images: images, alignment: .trailing) }
+                    if !entry.text.isEmpty {
+                        ProseText(text: entry.text)
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .background(RoundedRectangle(cornerRadius: 16).fill(Theme.accent.opacity(0.22)))
+                            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.accent.opacity(0.35)))
+                    }
+                }
             }
         case .assistant:
-            MarkdownText(text: entry.text)
+            VStack(alignment: .leading, spacing: 10) {
+                MarkdownText(text: entry.text)
+                if let images = entry.images { ImageGallery(images: images) }
+            }
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .tool:
             ToolCard(entry: entry, result: result, running: running, icon: Self.icon(entry.tool))
@@ -389,7 +478,8 @@ private struct ToolCard: View {
                 }
             }
             if let result {
-                block(result.text, diff: false, error: result.isError == true)
+                if !result.text.isEmpty { block(result.text, diff: false, error: result.isError == true) }
+                if let images = result.images { ImageGallery(images: images) }
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
@@ -535,6 +625,17 @@ struct ProseText: View {
             a[run.range].font = .system(size: size - 2, design: .monospaced)
             a[run.range].backgroundColor = codeBackground
             a[run.range].foregroundColor = codeColor
+        }
+        // Claude Code's `[Image #1]` labels, as chips like in the terminal prompt.
+        var from = a.startIndex
+        while let open = a[from...].range(of: "[Image #"), let close = a[open.upperBound...].range(of: "]") {
+            let label = open.lowerBound..<close.upperBound
+            if String(a[open.upperBound..<close.lowerBound].characters).allSatisfy(\.isNumber) {
+                a[label].font = .system(size: size - 1.5, weight: .semibold)
+                a[label].foregroundColor = Theme.accent.color(in: palette, dark: true)
+                a[label].backgroundColor = Theme.accent.color(in: palette, dark: true).opacity(0.16)
+            }
+            from = close.upperBound
         }
         return a
     }
