@@ -18,6 +18,7 @@ struct AgentDetailView: View {
     @State private var confirmStop = false
     @FocusState private var promptFocused: Bool
     @AppStorage("agent.mode") private var mode = Mode.terminal
+    @State private var openedSubagent: SubagentRef?
 
     enum Mode: String, CaseIterable {
         case terminal = "Terminal"
@@ -45,9 +46,29 @@ struct AgentDetailView: View {
             }
         }
         .background(Theme.panel.ignoresSafeArea())
+        .sheet(item: $openedSubagent) { ref in
+            SubagentView(agentID: agentID, parentEntryID: ref.id) {
+                openedSubagent = nil
+                mode = .terminal
+            }
+            .presentationDetents([.large])
+            .presentationBackground { Theme.panel }
+        }
         .onAppear {
             follow(mode)
             #if DEBUG
+            // Simulator testing: `SIMCTL_CHILD_AGENT_TILES_SUBAGENT=1` opens the first subagent once it has loaded.
+            if ProcessInfo.processInfo.environment["AGENT_TILES_SUBAGENT"] != nil {
+                Task {
+                    for _ in 0..<40 where openedSubagent == nil {
+                        if let first = client.transcripts[agentID]?.first(where: { $0.tool == "Agent" || $0.tool == "Task" }),
+                           first.kind == .tool {
+                            openedSubagent = SubagentRef(id: first.id)
+                        }
+                        try? await Task.sleep(for: .milliseconds(250))
+                    }
+                }
+            }
             // Simulator testing: `SIMCTL_CHILD_AGENT_TILES_ATTACH=/a.png,/b.pdf` fills the message box's attachments.
             for path in (ProcessInfo.processInfo.environment["AGENT_TILES_ATTACH"] ?? "").split(separator: ",") {
                 if case .success(let item) = PendingAttachment.file(at: URL(fileURLWithPath: String(path))) {
@@ -180,7 +201,8 @@ struct AgentDetailView: View {
                         ForEach(entries.filter { $0.kind != .result && $0.subagent == nil }) { entry in
                             EntryView(entry: entry, result: results[entry.id],
                                       running: agent.state == .working && entry.id == lastTool && results[entry.id] == nil,
-                                      steps: steps[entry.id], finished: finished[entry.id], agentWorking: agent.state == .working)
+                                      steps: steps[entry.id], finished: finished[entry.id], agentWorking: agent.state == .working,
+                                      openSubagent: { openedSubagent = SubagentRef(id: $0) })
                         }
                     } else {
                         HStack(spacing: 10) {
@@ -400,7 +422,7 @@ struct AgentDetailView: View {
 }
 
 /// One conversation item: your prompt (right), Claude's reply (left), a tool call or a note.
-private struct EntryView: View {
+struct EntryView: View {
     let entry: RemoteEntry
     var result: RemoteEntry?
     var running = false
@@ -408,6 +430,8 @@ private struct EntryView: View {
     var steps: [RemoteEntry]?
     var finished: Bool?
     var agentWorking = false
+    /// Opens a subagent's own screen (by its Agent entry id).
+    var openSubagent: ((String) -> Void)?
 
     var body: some View {
         switch entry.kind {
@@ -431,7 +455,8 @@ private struct EntryView: View {
             }
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .tool where entry.tool == "Agent" || entry.tool == "Task":
-            SubagentCard(entry: entry, result: result, steps: steps ?? [], finished: finished, agentWorking: agentWorking)
+            SubagentCard(entry: entry, result: result, steps: steps ?? [], finished: finished, agentWorking: agentWorking,
+                         open: openSubagent.map { open in { open(entry.id) } })
         case .tool:
             ToolCard(entry: entry, result: result, running: running, icon: Self.icon(entry.tool))
         case .result:
@@ -466,6 +491,8 @@ private struct SubagentCard: View {
     let steps: [RemoteEntry]
     let finished: Bool?
     let agentWorking: Bool
+    /// Opens the subagent's screen; without it, a tap expands the card.
+    var open: (() -> Void)?
     @State private var expanded = false
 
     private var tools: [RemoteEntry] { steps.filter { $0.kind == .tool } }
@@ -482,6 +509,9 @@ private struct SubagentCard: View {
                     + Text(entry.text.isEmpty ? "" : "  " + entry.text).font(.system(size: 13)).foregroundStyle(Theme.muted))
                     .lineLimit(expanded ? nil : 2)
                 Spacer(minLength: 4)
+                if open != nil {
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.faint)
+                }
             }
             HStack(spacing: 6) {
                 if done {
@@ -494,7 +524,8 @@ private struct SubagentCard: View {
                     .foregroundStyle(done ? Theme.muted : Theme.working)
             }
             if !steps.isEmpty { stepList }
-            if expanded, let result, !result.text.isEmpty {
+            // A background subagent's result is only Claude Code's launch notice, not its report.
+            if expanded, let result, !result.text.isEmpty, !result.text.hasPrefix("Async agent launched") {
                 Text(result.text)
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.muted)
@@ -509,7 +540,9 @@ private struct SubagentCard: View {
         .background(RoundedRectangle(cornerRadius: 9).fill(Theme.pane))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(done ? Theme.line : Theme.working.opacity(0.45)))
         .contentShape(Rectangle())
-        .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() } }
+        .onTapGesture {
+            if let open { open() } else { withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() } }
+        }
     }
 
     private var statusLine: String {

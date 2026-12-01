@@ -394,8 +394,8 @@ final class RemoteServer {
         FileManager.default.fileExists(atPath: Self.subagentsFolder(transcript).path)
     }
 
-    /// New steps of each subagent, tagged with the `Agent` call that started it, plus a status entry when it starts
-    /// or finishes. The subagent's own prompt is left out (the card shows its description).
+    /// New steps of each subagent, tagged with the `Agent` call that started it, plus a status entry (its agent id in
+    /// `tool`) when it starts or finishes. Its user entries are its task and messages passed on to it later.
     private func subagentEntries(for client: Client, transcript: URL) -> [RemoteEntry] {
         let dir = Self.subagentsFolder(transcript)
         guard let files = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return [] }
@@ -418,10 +418,10 @@ final class RemoteServer {
             if s.finished != finished {
                 s.finished = finished
                 out.append(RemoteEntry(id: "\(agentID)-status", kind: .note, text: meta["agentType"] as? String ?? "",
-                                       subagent: s.parent, finished: finished))
+                                       tool: agentID, subagent: s.parent, finished: finished))
             }
             for line in s.follower.read() ?? [] {
-                for var entry in s.parser.entries(from: line) where entry.kind != .user {
+                for var entry in s.parser.entries(from: line) {
                     entry.id = agentID + "-" + entry.id
                     entry.parentID = entry.parentID.map { agentID + "-" + $0 }
                     entry.subagent = s.parent

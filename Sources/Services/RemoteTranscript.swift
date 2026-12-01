@@ -59,6 +59,14 @@ struct RemoteTranscript {
                 let name = block["name"] as? String ?? "Tool"
                 let input = block["input"] as? [String: Any] ?? [:]
                 if let useID = block["id"] as? String { tools[useID] = (id, name) }
+                // A subagent answers Claude through SubagentHandback: its message is the subagent's reply.
+                if name == "SubagentHandback" {
+                    if let message = (input["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !message.isEmpty {
+                        out.append(RemoteEntry(id: id, kind: .assistant, text: Self.clip(message, Self.maxText), date: date))
+                    }
+                    continue
+                }
                 var entry = RemoteEntry(id: id, kind: .tool, text: Self.toolSummary(input), tool: name, date: date)
                 (entry.detail, entry.detailKind) = Self.toolDetail(name, input)
                 out.append(entry)
@@ -112,7 +120,7 @@ struct RemoteTranscript {
             case "Read":
                 let lines = text.split(separator: "\n", omittingEmptySubsequences: false).count
                 text = "Read \(lines) line\(lines == 1 ? "" : "s")"
-            case "Edit", "MultiEdit", "Write", "NotebookEdit", "TodoWrite":
+            case "Edit", "MultiEdit", "Write", "NotebookEdit", "TodoWrite", "SubagentHandback":
                 return nil   // the diff or list on the call says it
             default:
                 break
@@ -195,7 +203,7 @@ struct RemoteTranscript {
     // MARK: Prompts
 
     private static func userEntry(_ raw: String, id: String, date: Date?) -> RemoteEntry? {
-        let text = spacingImageLabels(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = forwardedMessage(spacingImageLabels(raw)).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         if text.hasPrefix("[Request interrupted") {
             return RemoteEntry(id: id, kind: .note, text: "Interrupted", date: date)
@@ -207,6 +215,18 @@ struct RemoteTranscript {
             return RemoteEntry(id: id, kind: .user, text: args.isEmpty ? String(name) : "\(name) \(args)", date: date)
         }
         return RemoteEntry(id: id, kind: .user, text: clip(text, maxText), date: date)
+    }
+
+    /// A message Claude passed on to a subagent arrives wrapped ("The coordinator sent a message while you were
+    /// working: … Address this before completing your current task."); keep just the message.
+    private static func forwardedMessage(_ text: String) -> String {
+        let prefix = "The coordinator sent a message while you were working:"
+        guard let start = text.range(of: prefix) else { return text }
+        var body = String(text[start.upperBound...])
+        if let end = body.range(of: "Address this before completing your current task.", options: .backwards) {
+            body = String(body[..<end.lowerBound])
+        }
+        return body
     }
 
     /// Keeps Claude Code's `[Image #2]` labels (the phone shows them as chips, as the terminal prompt does) but

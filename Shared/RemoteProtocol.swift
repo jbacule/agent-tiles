@@ -133,7 +133,8 @@ struct RemoteEntry: Codable, Equatable, Identifiable, Sendable {
     /// it read), and image files Claude's reply names.
     var images: [Data]?
     /// Set on a subagent's own steps: the id of the `Agent`/`Task` tool entry that started it. The phone nests them
-    /// in that card. An entry `<agent>-status` (kind `.note`, `finished` set) says whether the subagent is done.
+    /// in that card. An entry `<agent>-status` (kind `.note`, `finished` set, agent id in `tool`) says whether the
+    /// subagent is done. Its `.user` entries are its task, then messages passed on to it.
     var subagent: String?
     var finished: Bool?
 
