@@ -63,11 +63,12 @@ struct AgentDetailView: View {
                 Text(agent.state.label)
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(Theme.color(for: agent.state))
+                    .fixedSize()
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text("· " + Durations.timing(agent, now: context.date))
                         .font(.system(size: 13.5).monospacedDigit()).foregroundStyle(Theme.faint)
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 Button(confirmStop ? "Tap Again to Stop" : "Stop Session") {
                     if confirmStop {
                         run(.stop(agentID: agent.id)) { dismiss() }
@@ -77,6 +78,7 @@ struct AgentDetailView: View {
                     }
                 }
                 .buttonStyle(TileButtonStyle(kind: .destructive, compact: true))
+                .fixedSize()
                 .disabled(busy || client.status != .connected)
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
@@ -100,6 +102,7 @@ struct AgentDetailView: View {
                     if let branch = agent.branch { Badge(text: branch, color: Theme.accent) }
                     if agent.inWorktree { Badge(text: "Worktree") }
                     if agent.inBackground { Badge(text: "Background") }
+                    if let model = modelLine { Badge(text: model) }
                 }
             }
         }
@@ -126,6 +129,18 @@ struct AgentDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Theme.line2))
     }
 
+    /// "Opus 5.5 · 84k", from Claude's latest reply.
+    private var modelLine: String? {
+        guard let last = client.transcripts[agentID]?.last(where: { $0.model != nil || $0.contextTokens != nil })
+        else { return nil }
+        var parts: [String] = []
+        if let model = last.model { parts.append(model) }
+        if let tokens = last.contextTokens, tokens > 0 {
+            parts.append(tokens >= 1000 ? "\(tokens / 1000)k" : "\(tokens)")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     // MARK: Conversation
 
     private func conversation(_ agent: RemoteAgent) -> some View {
@@ -139,7 +154,13 @@ struct AgentDetailView: View {
                                 .font(.system(size: 14)).foregroundStyle(Theme.faint)
                                 .frame(maxWidth: .infinity).padding(.top, 40)
                         }
-                        ForEach(entries) { EntryView(entry: $0) }
+                        let results = Dictionary(entries.compactMap { e in e.parentID.map { ($0, e) } },
+                                                 uniquingKeysWith: { _, last in last })
+                        let lastTool = entries.last(where: { $0.kind == .tool })?.id
+                        ForEach(entries.filter { $0.kind != .result }) { entry in
+                            EntryView(entry: entry, result: results[entry.id],
+                                      running: agent.state == .working && entry.id == lastTool && results[entry.id] == nil)
+                        }
                     } else {
                         HStack(spacing: 10) {
                             ProgressView().tint(Theme.accent)
@@ -155,8 +176,20 @@ struct AgentDetailView: View {
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: entries?.last?.id) { _, _ in
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+            .onChange(of: entries?.last?.id) { old, _ in
+                // The first load jumps straight to the end; later messages scroll there smoothly. Waiting a beat
+                // lets the lazy stack lay the new rows out first.
+                let animate = old != nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    if animate {
+                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+                    } else {
+                        proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                    }
+                }
+            }
+            .onAppear {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
             }
             .onChange(of: agent.state) { _, _ in
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
@@ -282,6 +315,8 @@ struct AgentDetailView: View {
 /// One conversation item: your prompt (right), Claude's reply (left), a tool call or a note.
 private struct EntryView: View {
     let entry: RemoteEntry
+    var result: RemoteEntry?
+    var running = false
 
     var body: some View {
         switch entry.kind {
@@ -300,19 +335,9 @@ private struct EntryView: View {
             MarkdownText(text: entry.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .tool:
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: Self.icon(entry.tool))
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.faint)
-                    .frame(width: 14)
-                (Text(entry.tool ?? "Tool").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.muted)
-                    + Text(entry.text.isEmpty ? "" : "  " + entry.text).font(Theme.monoSmall).foregroundStyle(Theme.faint))
-                    .lineLimit(2)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 9).fill(Theme.pane))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.line))
+            ToolCard(entry: entry, result: result, running: running, icon: Self.icon(entry.tool))
+        case .result:
+            EmptyView()
         case .note:
             Text(entry.text)
                 .font(.system(size: 12.5, weight: .medium))
@@ -332,6 +357,116 @@ private struct EntryView: View {
         case "TodoWrite": "checklist"
         default: "wrench.and.screwdriver"
         }
+    }
+}
+
+/// A tool call like the terminal shows it: name and input, then a preview of its output (or its diff or to-do list).
+/// Tap to see all of it.
+private struct ToolCard: View {
+    let entry: RemoteEntry
+    let result: RemoteEntry?
+    let running: Bool
+    let icon: String
+    @State private var expanded = false
+
+    private static let collapsedLines = 5
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.faint)
+                    .frame(width: 14)
+                (Text(entry.tool ?? "Tool").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.muted)
+                    + Text(entry.text.isEmpty ? "" : "  " + entry.text).font(Theme.monoSmall).foregroundStyle(Theme.faint))
+                    .lineLimit(expanded ? nil : 2)
+                Spacer(minLength: 4)
+                status
+            }
+            if let detail = entry.detail {
+                if entry.detailKind == .todos {
+                    todos(detail)
+                } else {
+                    block(detail, diff: entry.detailKind == .diff)
+                }
+            }
+            if let result {
+                block(result.text, diff: false, error: result.isError == true)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.pane))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(result?.isError == true ? Theme.error.opacity(0.5) : Theme.line))
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() } }
+    }
+
+    @ViewBuilder private var status: some View {
+        if running {
+            ProgressView().controlSize(.mini).tint(Theme.working)
+        } else if result?.isError == true {
+            Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Theme.error)
+        }
+    }
+
+    /// Output or a diff, cut to a few lines until expanded.
+    private func block(_ text: String, diff: Bool, error: Bool = false) -> some View {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let shown = expanded ? lines : Array(lines.prefix(Self.collapsedLines))
+        let hidden = lines.count - shown.count
+        return VStack(alignment: .leading, spacing: 1) {
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
+                Text(line.isEmpty ? " " : line)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(color(line, diff: diff, error: error))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(background(line, diff: diff))
+                    .lineLimit(expanded ? nil : 1)
+            }
+            if hidden > 0 {
+                Text("+\(hidden) more line\(hidden == 1 ? "" : "s"), tap to show")
+                    .font(.system(size: 11.5)).foregroundStyle(Theme.faint).padding(.top, 3)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bg))
+        .textSelection(.enabled)
+    }
+
+    private func color(_ line: String, diff: Bool, error: Bool) -> ThemeColor {
+        if error { return Theme.error }
+        if diff, line.hasPrefix("+ ") { return Theme.done }
+        if diff, line.hasPrefix("- ") { return Theme.error }
+        return Theme.muted
+    }
+
+    private func background(_ line: String, diff: Bool) -> ThemeColor {
+        guard diff else { return ThemeColor.clear }
+        if line.hasPrefix("+ ") { return Theme.done.opacity(0.1) }
+        if line.hasPrefix("- ") { return Theme.error.opacity(0.1) }
+        return ThemeColor.clear
+    }
+
+    private func todos(_ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(detail.split(separator: "\n").enumerated()), id: \.offset) { _, raw in
+                let line = String(raw)
+                let done = line.hasPrefix("[x] "), active = line.hasPrefix("[~] ")
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: done ? "checkmark.square.fill" : active ? "arrow.right.square" : "square")
+                        .font(.system(size: 12))
+                        .foregroundStyle(done ? Theme.done : active ? Theme.working : Theme.faint)
+                    Text(String(line.dropFirst(4)))
+                        .font(.system(size: 13.5, weight: active ? .semibold : .regular))
+                        .foregroundStyle(done ? Theme.faint : Theme.fg)
+                        .strikethrough(done)
+                }
+            }
+        }
+        .padding(.leading, 2)
     }
 }
 

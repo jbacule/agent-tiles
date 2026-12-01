@@ -1,12 +1,20 @@
 import Foundation
 
-/// Turns Claude transcript lines (`<sessionId>.jsonl`) into the conversation the iPhone app shows: prompts,
-/// reply text and one-line tool calls. Thinking, tool output, system reminders and subagent lines are left out.
-enum RemoteTranscript {
+/// Turns Claude transcript lines (`<sessionId>.jsonl`) into the conversation the iPhone app shows, with what the
+/// terminal shows too: prompts, replies, tool calls with their output (a preview), edits as diffs, to-do lists, and
+/// the model and context size. System reminders and subagent lines are left out. Keeps which tool call each result
+/// belongs to, so one parser follows one transcript.
+struct RemoteTranscript {
     private static let maxText = 8000
     private static let maxToolText = 240
+    private static let maxResultLines = 40
+    private static let maxResultText = 4000
+    private static let maxDiffLines = 80
 
-    static func entries(from line: Data) -> [RemoteEntry] {
+    /// Tool-use id → (entry id, tool name), for attaching results.
+    private var tools: [String: (entry: String, name: String)] = [:]
+
+    mutating func entries(from line: Data) -> [RemoteEntry] {
         guard let obj = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
               let type = obj["type"] as? String, type == "user" || type == "assistant",
               obj["isSidechain"] as? Bool != true,
@@ -27,22 +35,128 @@ enum RemoteTranscript {
             switch (type, block["type"] as? String) {
             case ("user", "text"):
                 guard obj["isMeta"] as? Bool != true, let text = block["text"] as? String,
-                      let entry = userEntry(text, id: id, date: date) else { continue }
+                      let entry = Self.userEntry(text, id: id, date: date) else { continue }
                 out.append(entry)
+            case ("user", "tool_result"):
+                if let entry = result(block, id: id, date: date) { out.append(entry) }
             case ("assistant", "text"):
                 guard let text = (block["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
                       !text.isEmpty else { continue }
-                out.append(RemoteEntry(id: id, kind: .assistant, text: clip(text, maxText), date: date))
+                out.append(RemoteEntry(id: id, kind: .assistant, text: Self.clip(text, Self.maxText), date: date))
             case ("assistant", "tool_use"):
                 let name = block["name"] as? String ?? "Tool"
                 let input = block["input"] as? [String: Any] ?? [:]
-                out.append(RemoteEntry(id: id, kind: .tool, text: toolSummary(input), tool: name, date: date))
+                if let useID = block["id"] as? String { tools[useID] = (id, name) }
+                var entry = RemoteEntry(id: id, kind: .tool, text: Self.toolSummary(input), tool: name, date: date)
+                (entry.detail, entry.detailKind) = Self.toolDetail(name, input)
+                out.append(entry)
             default:
                 continue
             }
         }
+        if type == "assistant", !out.isEmpty {
+            out[0].model = (message["model"] as? String).flatMap(Self.modelName)
+            if let usage = message["usage"] as? [String: Any] {
+                let keys = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
+                out[0].contextTokens = keys.reduce(0) { $0 + ((usage[$1] as? NSNumber)?.intValue ?? 0) }
+            }
+        }
         return out
     }
+
+    // MARK: Results
+
+    private func result(_ block: [String: Any], id: String, date: Date?) -> RemoteEntry? {
+        guard let useID = block["tool_use_id"] as? String, let tool = tools[useID] else { return nil }
+        let isError = block["is_error"] as? Bool ?? false
+        var text = ""
+        if let s = block["content"] as? String {
+            text = s
+        } else if let items = block["content"] as? [[String: Any]] {
+            text = items.map { item in
+                item["type"] as? String == "image" ? "[Image]" : (item["text"] as? String ?? "")
+            }.joined(separator: "\n")
+        }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !isError {
+            switch tool.name {
+            case "Read":
+                let lines = text.split(separator: "\n", omittingEmptySubsequences: false).count
+                text = "Read \(lines) line\(lines == 1 ? "" : "s")"
+            case "Edit", "MultiEdit", "Write", "NotebookEdit", "TodoWrite":
+                return nil   // the diff or list on the call says it
+            default:
+                break
+            }
+        }
+        return RemoteEntry(id: id, kind: .result, text: Self.preview(text), date: date, parentID: tool.entry,
+                           isError: isError)
+    }
+
+    /// The first lines of an output, with a count of the rest.
+    private static func preview(_ text: String) -> String {
+        guard !text.isEmpty else { return "(No output)" }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        var shown = lines.prefix(maxResultLines).joined(separator: "\n")
+        if shown.count > maxResultText { shown = String(shown.prefix(maxResultText)) + "…" }
+        let rest = lines.count - min(lines.count, maxResultLines)
+        return rest > 0 ? shown + "\n… +\(rest) more lines" : shown
+    }
+
+    // MARK: Tool details
+
+    private static func toolDetail(_ name: String, _ input: [String: Any]) -> (String?, RemoteEntry.DetailKind?) {
+        switch name {
+        case "Edit":
+            return (diff([(input["old_string"] as? String ?? "", input["new_string"] as? String ?? "")]), .diff)
+        case "MultiEdit":
+            let edits = (input["edits"] as? [[String: Any]] ?? []).map {
+                ($0["old_string"] as? String ?? "", $0["new_string"] as? String ?? "")
+            }
+            return (diff(edits), .diff)
+        case "Write":
+            return (diff([("", input["content"] as? String ?? "")]), .diff)
+        case "TodoWrite":
+            let todos = (input["todos"] as? [[String: Any]] ?? []).map { todo -> String in
+                let mark = switch todo["status"] as? String {
+                case "completed": "[x] "
+                case "in_progress": "[~] "
+                default: "[ ] "
+                }
+                return mark + (todo["content"] as? String ?? "")
+            }
+            return todos.isEmpty ? (nil, nil) : (todos.joined(separator: "\n"), .todos)
+        default:
+            return (nil, nil)
+        }
+    }
+
+    private static func diff(_ edits: [(old: String, new: String)]) -> String? {
+        var lines: [String] = []
+        for raw in edits {
+            // A file's final newline isn't a line of its own.
+            let edit = (old: raw.old.trimmingCharacters(in: .newlines), new: raw.new.trimmingCharacters(in: .newlines))
+            if !edit.old.isEmpty { lines += edit.old.split(separator: "\n", omittingEmptySubsequences: false).map { "- " + $0 } }
+            if !edit.new.isEmpty { lines += edit.new.split(separator: "\n", omittingEmptySubsequences: false).map { "+ " + $0 } }
+        }
+        guard !lines.isEmpty else { return nil }
+        if lines.count > maxDiffLines {
+            let rest = lines.count - maxDiffLines
+            lines = Array(lines.prefix(maxDiffLines)) + ["… +\(rest) more lines"]
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// `claude-opus-5-5` → `Opus 5.5`.
+    private static func modelName(_ id: String) -> String? {
+        guard id.hasPrefix("claude-") else { return nil }
+        let parts = id.dropFirst("claude-".count).split(separator: "-")
+        guard let family = parts.first else { return nil }
+        let version = parts.dropFirst().prefix { $0.allSatisfy(\.isNumber) && $0.count <= 2 }
+        return family.prefix(1).uppercased() + family.dropFirst() + (version.isEmpty ? "" : " " + version.joined(separator: "."))
+    }
+
+    // MARK: Prompts
 
     private static func userEntry(_ raw: String, id: String, date: Date?) -> RemoteEntry? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)

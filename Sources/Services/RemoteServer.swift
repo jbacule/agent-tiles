@@ -9,8 +9,9 @@ import Network
 /// phone. Messages are described in `Shared/RemoteProtocol.swift`.
 ///
 /// The phone sees status, session titles, each working agent's activity line and the permission request it's asked to
-/// answer. For the one agent it has open (`watch`), it also gets the conversation from Claude's transcript: prompts,
-/// replies and one-line tool calls, never tool output. It's the user's own paired device.
+/// answer. For the one agent it has open, it also gets the conversation from Claude's transcript (`watch`: prompts,
+/// replies, tool calls with an output preview, diffs, to-dos) or a live mirror of its terminal (`watchTerminal`).
+/// It's the user's own paired device.
 @MainActor
 @Observable
 final class RemoteServer {
@@ -340,7 +341,8 @@ final class RemoteServer {
         client.tail = tail
         let reset = client.needsReset
         guard reset || !lines.isEmpty else { return }
-        var entries = lines.flatMap(RemoteTranscript.entries(from:))
+        if reset { client.parser = RemoteTranscript() }
+        var entries = lines.flatMap { client.parser.entries(from: $0) }
         if reset, entries.count > Self.transcriptLimit { entries = Array(entries.suffix(Self.transcriptLimit)) }
         client.needsReset = false
         client.sentEmpty = true
@@ -470,6 +472,7 @@ final class RemoteServer {
         /// The agent whose conversation this phone has open.
         var watching: UUID?
         var tail: RemoteTranscriptFollower?
+        var parser = RemoteTranscript()
         var needsReset = false
         /// An empty reset was sent while the agent had no transcript yet.
         var sentEmpty = false

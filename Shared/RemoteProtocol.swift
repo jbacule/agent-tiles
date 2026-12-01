@@ -104,6 +104,15 @@ struct RemoteEntry: Codable, Equatable, Identifiable, Sendable {
         case tool
         /// Something that happened, e.g. "Interrupted".
         case note
+        /// A tool call's result: belongs to the `.tool` entry `parentID`; `text` is a preview of its output.
+        case result
+    }
+
+    enum DetailKind: String, Codable, Sendable {
+        /// Lines starting with "- " (removed) and "+ " (added).
+        case diff
+        /// Lines starting with "[x] ", "[~] " (in progress) or "[ ] ".
+        case todos
     }
 
     var id: String
@@ -111,6 +120,31 @@ struct RemoteEntry: Codable, Equatable, Identifiable, Sendable {
     var text: String
     var tool: String?
     var date: Date?
+    /// For tools: an edit's diff or a to-do list.
+    var detail: String?
+    var detailKind: DetailKind?
+    /// For results.
+    var parentID: String?
+    var isError: Bool?
+    /// On the first entry of each Claude reply: the model and how many tokens of context it used.
+    var model: String?
+    var contextTokens: Int?
+
+    init(id: String, kind: Kind, text: String, tool: String? = nil, date: Date? = nil, detail: String? = nil,
+         detailKind: DetailKind? = nil, parentID: String? = nil, isError: Bool? = nil, model: String? = nil,
+         contextTokens: Int? = nil) {
+        self.id = id
+        self.kind = kind
+        self.text = text
+        self.tool = tool
+        self.date = date
+        self.detail = detail
+        self.detailKind = detailKind
+        self.parentID = parentID
+        self.isError = isError
+        self.model = model
+        self.contextTokens = contextTokens
+    }
 }
 
 // MARK: - Requests (iPhone → Mac) and replies

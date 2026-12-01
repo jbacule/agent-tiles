@@ -51,10 +51,14 @@ struct AgentsView: View {
         }
         .sensoryFeedback(.warning, trigger: needsYouCount) { old, new in new > old }
         #if DEBUG
-        // Simulator testing: `SIMCTL_CHILD_AGENT_TILES_OPEN=usage` opens Plan Usage, `=agent` the first agent.
+        // Simulator testing: `SIMCTL_CHILD_AGENT_TILES_OPEN=usage` opens Plan Usage, `=agent[:<id>]` an agent.
         .onAppear { if ProcessInfo.processInfo.environment["AGENT_TILES_OPEN"] == "usage" { showUsage = true } }
-        .onChange(of: client.snapshot?.agents.first?.id) { _, id in
-            if ProcessInfo.processInfo.environment["AGENT_TILES_OPEN"] == "agent", selected == nil { selected = id }
+        .onChange(of: client.snapshot?.agents.map(\.id)) { _, ids in
+            // `=agent` opens the first agent, `=agent:<id>` that one.
+            guard selected == nil, let open = ProcessInfo.processInfo.environment["AGENT_TILES_OPEN"],
+                  open.hasPrefix("agent"), let ids else { return }
+            let wanted = UUID(uuidString: String(open.dropFirst("agent:".count)))
+            selected = wanted.flatMap { w in ids.first { $0 == w } } ?? (wanted == nil ? ids.first : nil)
         }
         #endif
     }
