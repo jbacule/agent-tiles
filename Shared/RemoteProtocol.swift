@@ -1,0 +1,251 @@
+import Foundation
+import Network
+import CryptoKit
+
+// Shared by the Mac app (`RemoteServer`) and the iPhone app (`RemoteClient`).
+//
+// Transport: TCP + TLS 1.2 with a pre-shared key, so only a phone that scanned the Mac's pairing code can connect,
+// and nothing travels in the clear. One JSON message per line in each direction.
+//
+// What crosses: profiles (name, theme, plan usage), projects (name, branch), and each agent's state, timing, session
+// title and the permission request it's waiting on. Never prompts, replies or terminal output.
+
+enum RemoteProtocol {
+    static let version = 1
+    static let serviceType = "_agenttiles._tcp"
+    /// Fixed ports so a Tailscale address works without Bonjour. Agent Tiles Dev uses its own.
+    static let port: UInt16 = 47820
+    static let devPort: UInt16 = 47821
+    static let pskIdentity = "agent-tiles-remote"
+}
+
+// MARK: - Snapshot (Mac → iPhone)
+
+struct RemoteSnapshot: Codable, Equatable, Sendable {
+    var macName: String
+    var profiles: [RemoteProfile]
+    var projects: [RemoteProject]
+    var agents: [RemoteAgent]
+}
+
+struct RemoteProfile: Codable, Equatable, Identifiable, Sendable {
+    var id: UUID
+    var name: String
+    /// `AppTheme` raw value.
+    var theme: String
+    var usage: RemoteUsage?
+    /// Why usage isn't shown, when it isn't.
+    var usageNote: String?
+}
+
+struct RemoteUsage: Codable, Equatable, Sendable {
+    var fiveHourPercent: Double
+    var fiveHourResetsAt: Date?
+    var weeklyPercent: Double
+    var weeklyResetsAt: Date?
+}
+
+struct RemoteProject: Codable, Equatable, Identifiable, Sendable {
+    var id: UUID
+    var profileID: UUID
+    var name: String
+    var branch: String?
+}
+
+enum RemoteAgentState: String, Codable, Sendable, CaseIterable {
+    case needsYou, working, done, idle
+
+    var label: String {
+        switch self {
+        case .needsYou: "Needs You"
+        case .working: "Working"
+        case .done: "Completed"
+        case .idle: "Waiting"
+        }
+    }
+}
+
+struct RemoteAgent: Codable, Equatable, Identifiable, Sendable {
+    var id: UUID
+    var profileID: UUID
+    var projectID: UUID
+    var project: String
+    var title: String
+    var branch: String?
+    var inWorktree: Bool
+    var state: RemoteAgentState
+    /// Set while `state` is `.needsYou`.
+    var request: Request?
+    var inBackground: Bool
+    var updatedAt: Date
+    var turnStartedAt: Date?
+    var turnEndedAt: Date?
+
+    struct Request: Codable, Equatable, Sendable {
+        /// Questions are answered on the Mac; permissions can be answered here.
+        var isQuestion: Bool
+        /// e.g. `Bash(git push origin main)`, or the first question.
+        var summary: String
+        var message: String?
+    }
+}
+
+// MARK: - Requests (iPhone → Mac) and replies
+
+enum RemoteAction: Codable, Sendable {
+    case hello(device: String, version: Int)
+    case answer(agentID: UUID, decision: RemoteDecision)
+    case sendPrompt(agentID: UUID, text: String)
+    case stop(agentID: UUID)
+    case start(projectID: UUID, prompt: String?, worktree: Bool)
+}
+
+enum RemoteDecision: String, Codable, Sendable {
+    case allow, allowAlways, deny
+}
+
+struct RemoteRequest: Codable, Sendable {
+    var id: Int
+    var action: RemoteAction
+}
+
+enum RemoteMessage: Codable, Sendable {
+    case snapshot(RemoteSnapshot)
+    /// The answer to request `id`; `error` is nil when it worked.
+    case reply(id: Int, error: String?)
+}
+
+enum RemoteCoding {
+    static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .secondsSince1970
+        return e
+    }()
+    static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .secondsSince1970
+        return d
+    }()
+
+    /// One line of JSON plus `\n`. JSON escapes newlines inside strings, so a line is always one message.
+    static func line<T: Encodable>(_ value: T) -> Data? {
+        guard var data = try? encoder.encode(value) else { return nil }
+        data.append(0x0A)
+        return data
+    }
+}
+
+/// Splits a byte stream into lines.
+struct LineBuffer {
+    private var buffer = Data()
+
+    /// Appends bytes and returns the complete lines. Returns nil when a line grows past `limit` (a broken peer).
+    mutating func append(_ data: Data, limit: Int = 4_000_000) -> [Data]? {
+        buffer.append(data)
+        var lines: [Data] = []
+        while let nl = buffer.firstIndex(of: 0x0A) {
+            let line = buffer[buffer.startIndex..<nl]
+            if !line.isEmpty { lines.append(Data(line)) }
+            buffer.removeSubrange(buffer.startIndex...nl)
+        }
+        return buffer.count > limit ? nil : lines
+    }
+}
+
+// MARK: - Pairing
+
+/// What the Mac's pairing code carries: `agenttiles://pair?…`.
+struct RemotePairing: Codable, Equatable, Sendable {
+    var macName: String
+    /// Bonjour service name, tried first.
+    var service: String
+    /// LAN and Tailscale addresses, tried after Bonjour.
+    var hosts: [String]
+    var port: UInt16
+    /// 32 random bytes, base64url.
+    var key: String
+
+    var url: URL {
+        var c = URLComponents()
+        c.scheme = "agenttiles"
+        c.host = "pair"
+        c.queryItems = [
+            URLQueryItem(name: "v", value: String(RemoteProtocol.version)),
+            URLQueryItem(name: "name", value: macName),
+            URLQueryItem(name: "service", value: service),
+            URLQueryItem(name: "hosts", value: hosts.joined(separator: ",")),
+            URLQueryItem(name: "port", value: String(port)),
+            URLQueryItem(name: "key", value: key),
+        ]
+        return c.url!
+    }
+
+    init(macName: String, service: String, hosts: [String], port: UInt16, key: String) {
+        self.macName = macName
+        self.service = service
+        self.hosts = hosts
+        self.port = port
+        self.key = key
+    }
+
+    init?(url: URL) {
+        guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              c.scheme == "agenttiles", c.host == "pair" else { return nil }
+        func value(_ name: String) -> String? { c.queryItems?.first { $0.name == name }?.value }
+        guard let key = value("key"), Data(base64URL: key)?.count == 32,
+              let service = value("service"), !service.isEmpty,
+              let port = value("port").flatMap(UInt16.init) else { return nil }
+        self.init(macName: value("name") ?? "Mac", service: service,
+                  hosts: (value("hosts") ?? "").split(separator: ",").map(String.init).filter { !$0.isEmpty },
+                  port: port, key: key)
+    }
+
+    init?(string: String) {
+        guard let url = URL(string: string.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        self.init(url: url)
+    }
+}
+
+enum RemoteTLS {
+    /// TCP + TLS-PSK parameters for both ends. The PSK is derived from the pairing key.
+    static func parameters(key: String) -> NWParameters {
+        let secret = Data(base64URL: key) ?? Data()
+        let psk = HMAC<SHA256>.authenticationCode(for: Data("Agent Tiles Remote v1".utf8),
+                                                  using: SymmetricKey(data: secret))
+        let tls = NWProtocolTLS.Options()
+        let options = tls.securityProtocolOptions
+        let pskData = Data(psk).withUnsafeBytes { DispatchData(bytes: $0) }
+        let identity = Data(RemoteProtocol.pskIdentity.utf8).withUnsafeBytes { DispatchData(bytes: $0) }
+        sec_protocol_options_add_pre_shared_key(options, pskData as __DispatchData, identity as __DispatchData)
+        sec_protocol_options_append_tls_ciphersuite(options, tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!)
+        sec_protocol_options_set_min_tls_protocol_version(options, .TLSv12)
+        sec_protocol_options_set_max_tls_protocol_version(options, .TLSv12)
+
+        let tcp = NWProtocolTCP.Options()
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 15
+        tcp.connectionTimeout = 6
+        let params = NWParameters(tls: tls, tcp: tcp)
+        params.includePeerToPeer = true
+        return params
+    }
+
+    static func newKey() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return Data(bytes).base64URLEncodedString()
+    }
+}
+
+extension Data {
+    init?(base64URL: String) {
+        var s = base64URL.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while s.count % 4 != 0 { s += "=" }
+        self.init(base64Encoded: s)
+    }
+
+    func base64URLEncodedString() -> String {
+        base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+}

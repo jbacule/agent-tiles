@@ -17,6 +17,7 @@ struct AgentTilesApp: App {
         ControlServer.install(on: store)        // Sources/Services (MCP server for outside controllers, when on)
         SessionBrain.install(on: store)         // Sources/Services (local digest of every session in every account)
         ClaudeHooksConnection.install(on: store) // Sources/Services (Claude Code hooks for each profile's account)
+        RemoteServer.install(on: store)         // Sources/Services (server for the iPhone app, when on)
         _store = State(initialValue: store)
     }
 

@@ -1,7 +1,9 @@
 #!/usr/bin/env swift
 // Renders the Agent Tiles app icon into Resources/Assets.xcassets/AppIcon.appiconset.
-// Usage: swift scripts/make-icon.swift [--dev] [output-dir]
+// Usage: swift scripts/make-icon.swift [--dev | --ios] [output-dir]
 //   --dev draws a "DEV" band for the Debug build and writes AppIcon-Dev.appiconset by default.
+//   --ios draws the iPhone app's icon: full-bleed and opaque (iOS rounds it), one 1024 px image in
+//   Mobile/Assets.xcassets/AppIcon.appiconset.
 // Colors come from Sources/Theme (dark variant).
 import AppKit
 
@@ -24,32 +26,38 @@ func fillGradient(_ ctx: CGContext, _ path: CGPath, _ top: CGColor, _ bottom: CG
 
 let args = CommandLine.arguments.dropFirst()
 let dev = args.contains("--dev")
+let ios = args.contains("--ios")
 
 /// Draws on a 1024pt canvas (origin bottom-left), scaled to `px`.
 func render(px: Int) -> Data {
     let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+    // App Store Connect rejects iOS icons with an alpha channel.
     let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
-                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                        bitmapInfo: (ios ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue)!
     let s = CGFloat(px) / 1024
     ctx.scaleBy(x: s, y: s)
     ctx.setShouldAntialias(true)
     ctx.interpolationQuality = .high
 
-    // App body on Apple's macOS grid: 824×824 inset 100, with a soft drop shadow.
-    let body = CGRect(x: 100, y: 100, width: 824, height: 824)
-    let bodyPath = rr(body, 186)
-    ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 24, color: c(0x000000, 0.35))
-    ctx.addPath(bodyPath); ctx.setFillColor(c(0x0b0d12)); ctx.fillPath()
-    ctx.restoreGState()
+    // App body on Apple's macOS grid: 824×824 inset 100, with a soft drop shadow. iOS: the whole canvas.
+    let body = ios ? CGRect(x: 0, y: 0, width: 1024, height: 1024) : CGRect(x: 100, y: 100, width: 824, height: 824)
+    let bodyPath = ios ? CGPath(rect: body, transform: nil) : rr(body, 186)
+    if !ios {
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 24, color: c(0x000000, 0.35))
+        ctx.addPath(bodyPath); ctx.setFillColor(c(0x0b0d12)); ctx.fillPath()
+        ctx.restoreGState()
+    }
     fillGradient(ctx, bodyPath, c(0x1c2130), c(0x0b0d12), body)
-    // Hairline rim light.
-    ctx.saveGState()
-    ctx.addPath(rr(body.insetBy(dx: 2, dy: 2), 184)); ctx.setStrokeColor(c(0xffffff, 0.08)); ctx.setLineWidth(4); ctx.strokePath()
-    ctx.restoreGState()
+    if !ios {
+        // Hairline rim light.
+        ctx.saveGState()
+        ctx.addPath(rr(body.insetBy(dx: 2, dy: 2), 184)); ctx.setStrokeColor(c(0xffffff, 0.08)); ctx.setLineWidth(4); ctx.strokePath()
+        ctx.restoreGState()
+    }
 
     // Tiles: a tall terminal pane on the left, two stacked panes on the right.
-    let pad: CGFloat = 92, gap: CGFloat = 36, r: CGFloat = 56
+    let pad: CGFloat = ios ? 190 : 92, gap: CGFloat = 36, r: CGFloat = 56
     let inner = body.insetBy(dx: pad, dy: pad)
     let leftW = (inner.width - gap) * 0.56
     let left = CGRect(x: inner.minX, y: inner.minY, width: leftW, height: inner.height)
@@ -115,9 +123,26 @@ func devBand(_ ctx: CGContext, body: CGRect, bodyPath: CGPath) {
     CTLineDraw(line, ctx)
 }
 
-let out = args.first { $0 != "--dev" }
-    ?? "Resources/Assets.xcassets/\(dev ? "AppIcon-Dev" : "AppIcon").appiconset"
+let out = args.first { !$0.hasPrefix("--") }
+    ?? (ios ? "Mobile/Assets.xcassets/AppIcon.appiconset"
+            : "Resources/Assets.xcassets/\(dev ? "AppIcon-Dev" : "AppIcon").appiconset")
 try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+
+if ios {
+    try render(px: 1024).write(to: URL(fileURLWithPath: "\(out)/icon-1024.png"))
+    let contents = """
+    {
+      "images" : [
+        { "idiom" : "universal", "platform" : "ios", "size" : "1024x1024", "filename" : "icon-1024.png" }
+      ],
+      "info" : { "version" : 1, "author" : "xcode" }
+    }
+
+    """
+    try contents.write(toFile: "\(out)/Contents.json", atomically: true, encoding: .utf8)
+    print("Wrote the iOS icon to \(out)")
+    exit(0)
+}
 
 var images: [String] = []
 for pt in [16, 32, 128, 256, 512] {

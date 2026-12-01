@@ -1,0 +1,260 @@
+import Foundation
+import Network
+import Security
+import UIKit
+
+/// The connection to Agent Tiles on the paired Mac (`RemoteServer` there). Tries the Mac's Bonjour name first,
+/// then each address from the pairing code (LAN, then Tailscale). Reconnects while the app is in the foreground.
+@MainActor
+@Observable
+final class RemoteClient {
+    enum Status: Equatable {
+        case unpaired
+        case connecting
+        case connected
+        case offline(String)
+    }
+
+    private(set) var status: Status = .unpaired
+    private(set) var pairing: RemotePairing?
+    /// The last snapshot. Kept while offline so the list doesn't go blank; `isStale` says so.
+    private(set) var snapshot: RemoteSnapshot?
+    var isStale: Bool { status != .connected }
+
+    @ObservationIgnored private var connection: NWConnection?
+    @ObservationIgnored private var buffer = LineBuffer()
+    @ObservationIgnored private var nextID = 1
+    @ObservationIgnored private var pending: [Int: CheckedContinuation<Void, Error>] = [:]
+    @ObservationIgnored private var connectTask: Task<Void, Never>?
+    @ObservationIgnored private var wantsConnection = false
+
+    struct Failure: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    init() {
+        #if DEBUG
+        // Simulator testing: `SIMCTL_CHILD_AGENT_TILES_PAIR=<pairing link> xcrun simctl launch …` pairs at launch.
+        if let link = ProcessInfo.processInfo.environment["AGENT_TILES_PAIR"], let p = RemotePairing(string: link) {
+            PairingStore.save(p)
+        }
+        #endif
+        pairing = PairingStore.load()
+        status = pairing == nil ? .unpaired : .offline("Not connected yet.")
+    }
+
+    // MARK: Pairing
+
+    func pair(with pairing: RemotePairing) {
+        PairingStore.save(pairing)
+        self.pairing = pairing
+        snapshot = nil
+        disconnect()
+        connect()
+    }
+
+    func forget() {
+        disconnect()
+        PairingStore.clear()
+        pairing = nil
+        snapshot = nil
+        status = .unpaired
+    }
+
+    // MARK: Connecting
+
+    /// Starts connecting (and keeps retrying) until `disconnect()`.
+    func connect() {
+        guard pairing != nil else { return }
+        wantsConnection = true
+        guard connection == nil, connectTask == nil else { return }
+        connectTask = Task { [weak self] in
+            await self?.connectLoop()
+        }
+    }
+
+    func disconnect() {
+        wantsConnection = false
+        connectTask?.cancel()
+        connectTask = nil
+        dropConnection(reason: "Disconnected.")
+    }
+
+    private func connectLoop() async {
+        defer { connectTask = nil }
+        var delay: UInt64 = 2
+        while wantsConnection, connection == nil, let pairing, !Task.isCancelled {
+            status = .connecting
+            if let c = await openFirstReachable(pairing) {
+                attach(c)
+                return
+            }
+            guard wantsConnection, !Task.isCancelled else { return }
+            status = .offline("Can't reach \(pairing.macName). Check that Agent Tiles is open there with "
+                              + "Settings ▸ iPhone on, and that this iPhone is on the same Wi-Fi or on Tailscale.")
+            try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+            delay = min(delay * 2, 15)
+        }
+    }
+
+    private func openFirstReachable(_ pairing: RemotePairing) async -> NWConnection? {
+        var endpoints: [NWEndpoint] = [.service(name: pairing.service, type: RemoteProtocol.serviceType,
+                                                domain: "local.", interface: nil)]
+        if let port = NWEndpoint.Port(rawValue: pairing.port) {
+            endpoints += pairing.hosts.map { .hostPort(host: NWEndpoint.Host($0), port: port) }
+        }
+        for endpoint in endpoints {
+            if Task.isCancelled { return nil }
+            if let c = await open(endpoint, key: pairing.key) { return c }
+        }
+        return nil
+    }
+
+    /// One attempt; nil when it fails, waits (unreachable) or takes over 5 s.
+    private func open(_ endpoint: NWEndpoint, key: String) async -> NWConnection? {
+        let c = NWConnection(to: endpoint, using: RemoteTLS.parameters(key: key))
+        let once = Once()
+        return await withCheckedContinuation { (cont: CheckedContinuation<NWConnection?, Never>) in
+            let finish: @Sendable (Bool) -> Void = { ok in
+                guard once.claim() else { return }
+                if !ok { c.cancel() }
+                cont.resume(returning: ok ? c : nil)
+            }
+            c.stateUpdateHandler = { state in
+                switch state {
+                case .ready: finish(true)
+                case .failed, .waiting, .cancelled: finish(false)
+                default: break
+                }
+            }
+            c.start(queue: .main)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { finish(false) }
+        }
+    }
+
+    private func attach(_ c: NWConnection) {
+        connection = c
+        buffer = LineBuffer()
+        c.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .failed, .cancelled, .waiting:
+                Task { @MainActor in self?.connectionLost(c) }
+            default: break
+            }
+        }
+        receive(on: c)
+        Task {
+            do {
+                try await perform(.hello(device: UIDevice.current.name, version: RemoteProtocol.version))
+                if connection === c { status = .connected }
+            } catch {
+                connectionLost(c)
+            }
+        }
+    }
+
+    private func connectionLost(_ c: NWConnection) {
+        guard connection === c else { return }
+        dropConnection(reason: "Connection lost. Reconnecting…")
+        if wantsConnection { connect() }
+    }
+
+    private func dropConnection(reason: String) {
+        connection?.stateUpdateHandler = nil
+        connection?.cancel()
+        connection = nil
+        for (_, cont) in pending { cont.resume(throwing: Failure(message: "Not connected to your Mac.")) }
+        pending.removeAll()
+        if pairing != nil { status = .offline(reason) }
+    }
+
+    private func receive(on c: NWConnection) {
+        c.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, isComplete, error in
+            Task { @MainActor in
+                guard let self, self.connection === c else { return }
+                if let data, !data.isEmpty {
+                    guard let lines = self.buffer.append(data) else { self.connectionLost(c); return }
+                    lines.forEach(self.handle)
+                }
+                if isComplete || error != nil { self.connectionLost(c); return }
+                self.receive(on: c)
+            }
+        }
+    }
+
+    private func handle(_ line: Data) {
+        guard let message = try? RemoteCoding.decoder.decode(RemoteMessage.self, from: line) else { return }
+        switch message {
+        case .snapshot(let s):
+            snapshot = s
+        case .reply(let id, let error):
+            guard let cont = pending.removeValue(forKey: id) else { return }
+            if let error { cont.resume(throwing: Failure(message: error)) } else { cont.resume() }
+        }
+    }
+
+    // MARK: Actions
+
+    /// Sends an action and waits for the Mac's answer. Throws its error message.
+    func perform(_ action: RemoteAction) async throws {
+        guard let connection, let data = RemoteCoding.line(RemoteRequest(id: nextID, action: action)) else {
+            throw Failure(message: "Not connected to your Mac.")
+        }
+        let id = nextID
+        nextID += 1
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            pending[id] = cont
+            connection.send(content: data, completion: .contentProcessed { _ in })
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+                self?.pending.removeValue(forKey: id)?.resume(throwing: Failure(message: "Your Mac didn't answer."))
+            }
+        }
+    }
+
+    // MARK: Lookups
+
+    func agent(_ id: UUID) -> RemoteAgent? { snapshot?.agents.first { $0.id == id } }
+    func profile(_ id: UUID) -> RemoteProfile? { snapshot?.profiles.first { $0.id == id } }
+}
+
+/// Resumes a continuation at most once.
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    func claim() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if done { return false }
+        done = true
+        return true
+    }
+}
+
+/// The pairing (with its key) lives in the Keychain, this device only.
+enum PairingStore {
+    private static let service = "dev.jbacule.AgentTiles.pairing"
+    private static let account = "mac"
+
+    static func load() -> RemotePairing? {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                    kSecAttrAccount as String: account, kSecReturnData as String: true]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return try? JSONDecoder().decode(RemotePairing.self, from: data)
+    }
+
+    static func save(_ pairing: RemotePairing) {
+        clear()
+        guard let data = try? JSONEncoder().encode(pairing) else { return }
+        let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                   kSecAttrAccount as String: account, kSecValueData as String: data,
+                                   kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        SecItemAdd(item as CFDictionary, nil)
+    }
+
+    static func clear() {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                    kSecAttrAccount as String: account]
+        SecItemDelete(query as CFDictionary)
+    }
+}

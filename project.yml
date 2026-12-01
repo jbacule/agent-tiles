@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: dev.jbacule
   deploymentTarget:
     macOS: "15.0"
+    iOS: "18.0"
   createIntermediateGroups: true
 packages:
   SwiftTerm:
@@ -28,6 +29,7 @@ targets:
     platform: macOS
     sources:
       - path: Sources
+      - path: Shared
       - path: Resources
         optional: true
     dependencies:
@@ -46,6 +48,9 @@ targets:
         # Sparkle updates (see docs/RELEASING.md). Empty until a feed and key exist; the updater stays off then.
         SUFeedURL: $(AGENT_TILES_UPDATE_FEED_URL)
         SUPublicEDKey: $(AGENT_TILES_UPDATE_PUBLIC_KEY)
+        # The iPhone app connects over the local network (Settings > iPhone, RemoteServer.swift).
+        NSLocalNetworkUsageDescription: Agent Tiles lets your paired iPhone connect to watch and answer your agents.
+        NSBonjourServices: [_agenttiles._tcp]
         NSHumanReadableCopyright: ""
         # Private pasteboard type for dragging tabs and panes inside the app.
         UTExportedTypeDeclarations:
@@ -88,6 +93,49 @@ targets:
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Agent Tiles Dev.app/Contents/MacOS/Agent Tiles Dev"
         BUNDLE_LOADER: "$(TEST_HOST)"
         PRODUCT_BUNDLE_IDENTIFIER: dev.jbacule.AgentTilesTests
+  # Agent Tiles for iPhone: a remote for the Mac app (Shared/RemoteProtocol.swift). Ships through TestFlight
+  # with scripts/testflight.sh. One bundle ID for Debug and Release; it pairs with whichever Mac app showed the code.
+  AgentTilesMobile:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Mobile
+      - path: Shared
+    info:
+      path: Mobile/Info.plist
+      properties:
+        CFBundleDisplayName: Agent Tiles
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Dark
+        ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: Scan the pairing code that Agent Tiles shows on your Mac.
+        NSLocalNetworkUsageDescription: Agent Tiles connects to the Agent Tiles app on your Mac over your network.
+        NSBonjourServices: [_agenttiles._tcp]
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.jbacule.AgentTiles.pairing
+            CFBundleURLSchemes: [agenttiles]
+    settings:
+      base:
+        PRODUCT_NAME: Agent Tiles
+        PRODUCT_BUNDLE_IDENTIFIER: dev.jbacule.AgentTiles.ios
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        MARKETING_VERSION: "0.1.0"
+        # scripts/testflight.sh sets this to a timestamp, so every upload has a new build number.
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "Apple Development"
+        DEVELOPMENT_TEAM: MT8UXYG3FR
+        PROVISIONING_PROFILE_SPECIFIER: ""
 schemes:
   AgentTiles:
     build:
@@ -99,5 +147,13 @@ schemes:
     test:
       config: Debug
       targets: [AgentTilesTests]
+    archive:
+      config: Release
+  AgentTilesMobile:
+    build:
+      targets:
+        AgentTilesMobile: all
+    run:
+      config: Debug
     archive:
       config: Release

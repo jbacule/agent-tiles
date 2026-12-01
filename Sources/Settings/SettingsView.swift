@@ -8,6 +8,7 @@ struct SettingsView: View {
         case assistant = "Assistant"
         case shortcuts = "Shortcuts"
         case notifications = "Notifications"
+        case iPhone = "iPhone"
         case about = "About"
         var id: String { rawValue }
         var icon: String {
@@ -16,6 +17,7 @@ struct SettingsView: View {
             case .assistant: "brain"
             case .shortcuts: "keyboard"
             case .notifications: "bell"
+            case .iPhone: "iphone"
             case .about: "info.circle"
             }
         }
@@ -67,6 +69,7 @@ struct SettingsView: View {
                 case .assistant: AssistantSettingsView()
                 case .shortcuts: ShortcutSettingsView()
                 case .notifications: NotificationSettingsView()
+                case .iPhone: iPhoneSettingsView()
                 case .about: AboutSettingsView()
                 }
             }

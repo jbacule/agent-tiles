@@ -24,12 +24,18 @@
 	<string>$(AGENT_TILES_BUILD_NUMBER)</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.developer-tools</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_agenttiles._tcp</string>
+	</array>
 	<key>NSHumanReadableCopyright</key>
 	<string></string>
 	<key>SUFeedURL</key>
 	<string>$(AGENT_TILES_UPDATE_FEED_URL)</string>
 	<key>SUPublicEDKey</key>
 	<string>$(AGENT_TILES_UPDATE_PUBLIC_KEY)</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Agent Tiles lets your paired iPhone connect to watch and answer your agents.</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>

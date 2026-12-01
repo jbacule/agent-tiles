@@ -28,6 +28,15 @@ Another app, such as a voice assistant or any Claude Code session, can watch and
 
 It shares status only, never what a session says: no titles, prompts, replies, tool details or terminal output. So a controller signed in to one Claude account can watch profiles on other accounts without their content crossing over. Sessions and prompts it starts run on the profile's own account.
 
+## Agent Tiles for iPhone
+
+A remote for the Mac app (the iPhone can't run Claude Code itself). It lists every agent by state, with needs-you first, plus each profile's plan usage. You can Allow, Always Allow or Deny permission prompts, send a prompt to an idle agent, start a session in any project, and stop a session. Questions are still answered on the Mac.
+
+- **Turn it on:** Settings ▸ iPhone ▸ Allow iPhone Connections, then scan the pairing code with the iPhone app (or send it **Copy Pairing Link**).
+- **Network:** same Wi-Fi (Bonjour), or anywhere over Tailscale (the code includes the Mac's Tailscale address). Port 47820, or 47821 for Agent Tiles Dev. No cloud relay, so there are no notifications while the app is closed.
+- **Privacy:** the phone sees status, session titles, plan usage and the permission request it's answering. It never sees prompts, replies or terminal output. Traffic is TLS with a key from the pairing code. **Reset Pairing** makes a new key and disconnects every phone.
+- **TestFlight:** `scripts/testflight.sh` archives the `AgentTilesMobile` target and uploads it (build number = UTC timestamp). `--no-upload` only exports an `.ipa` to `build/ios`.
+
 ## Rearranging tabs and panes
 
 - **Tabs:** drag a tab left or right of another tab to reorder it. To merge it into another tab as a split, hold it over that tab until it opens, then drop it on a pane's edge.
