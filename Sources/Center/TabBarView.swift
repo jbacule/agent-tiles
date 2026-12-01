@@ -114,6 +114,31 @@ private struct TabItemView: View {
     @State private var switchTask: Task<Void, Never>?
 
     var body: some View {
+        // Sized to its title (up to 220pt), so wide windows don't stretch tabs into big empty boxes.
+        CappedWidthLayout(maxWidth: 220) {
+            content
+        }
+        .frame(maxHeight: .infinity)
+        .frame(height: 36)
+        .background(isActive ? Theme.bg : ThemeColor.clear)
+        .background(dropIndicator == .into ? Theme.accent.opacity(0.16) : ThemeColor.clear)
+        .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
+        .overlay(alignment: dropIndicator == .before ? .leading : .trailing) {
+            if dropIndicator == .before || dropIndicator == .after {
+                Theme.accent.frame(width: 2).allowsHitTesting(false)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { store.selectTab(tab.id, in: profileID) }
+        .onHover { hovering = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onDrag { WorkspaceDrag.begin(.tab(tab.id), profileID: profileID) }
+        .onDrop(of: [WorkspaceDrag.type],
+                delegate: TabDropDelegate(store: store, tabID: tab.id, profileID: profileID, width: width,
+                                          indicator: $dropIndicator, switchTask: $switchTask))
+    }
+
+    private var content: some View {
         HStack(spacing: 7) {
             HStack(spacing: 3) {
                 ForEach(tab.layout.terminalIDs, id: \.self) { id in
@@ -134,24 +159,26 @@ private struct TabItemView: View {
         .foregroundStyle(isActive || hovering ? Theme.fg : Theme.muted)
         .padding(.leading, 12)
         .padding(.trailing, 8)
-        .frame(maxWidth: 220, maxHeight: .infinity)
-        .frame(height: 36)
-        .background(isActive ? Theme.bg : ThemeColor.clear)
-        .background(dropIndicator == .into ? Theme.accent.opacity(0.16) : ThemeColor.clear)
-        .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
-        .overlay(alignment: dropIndicator == .before ? .leading : .trailing) {
-            if dropIndicator == .before || dropIndicator == .after {
-                Theme.accent.frame(width: 2).allowsHitTesting(false)
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { store.selectTab(tab.id, in: profileID) }
-        .onHover { hovering = $0 }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onDrag { WorkspaceDrag.begin(.tab(tab.id), profileID: profileID) }
-        .onDrop(of: [WorkspaceDrag.type],
-                delegate: TabDropDelegate(store: store, tabID: tab.id, profileID: profileID, width: width,
-                                          indicator: $dropIndicator, switchTask: $switchTask))
+        .frame(maxHeight: .infinity)
+    }
+}
+
+/// Its one subview at its natural width, capped at `maxWidth` (and at the space offered), never wider. A plain
+/// `.frame(maxWidth:)` grows to the cap whenever there's room.
+private struct CappedWidthLayout: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let natural = view.sizeThatFits(.unspecified).width
+        let width = min(natural, maxWidth, proposal.width ?? .infinity)
+        let height = view.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)).height
+        return CGSize(width: width, height: proposal.height ?? height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 
