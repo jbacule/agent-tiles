@@ -3,7 +3,7 @@ import Network
 
 /// Lets the Agent Tiles iPhone app watch agents, answer permission prompts, send prompts and start or stop sessions.
 ///
-/// Off by default (Settings → iPhone). Listens on a fixed TCP port (`RemoteProtocol.port`, Dev uses its own) with
+/// Off by default (Settings → Mobile). Listens on a fixed TCP port (`RemoteProtocol.port`, Dev uses its own) with
 /// TLS-PSK, and advertises itself over Bonjour. The key is made on first use, kept in `<support folder>/remote/key`
 /// (0600), and travels to the phone only in the pairing code. Reset Pairing makes a new key, which disconnects every
 /// phone. Messages are described in `Shared/RemoteProtocol.swift`.
@@ -29,8 +29,53 @@ final class RemoteServer {
     private(set) var isListening = false
     /// Why the server couldn't start, if it couldn't.
     private(set) var problem: String?
-    /// Names of the phones connected now.
-    private(set) var connectedDevices: [String] = []
+    /// The phones connected now.
+    private(set) var connectedDevices: [ConnectedDevice] = []
+    /// Every phone that has connected, newest first (kept across launches, in `remote.devices`).
+    private(set) var knownDevices: [KnownDevice] = RemoteServer.loadKnownDevices()
+
+    struct ConnectedDevice: Identifiable, Equatable {
+        let id: ObjectIdentifier
+        var name: String
+        var via: String
+        var since: Date
+    }
+
+    struct KnownDevice: Codable, Identifiable, Equatable {
+        var name: String
+        var lastSeen: Date
+        var via: String
+        var id: String { name }
+    }
+
+    private static let knownDevicesKey = "remote.devices"
+
+    private static func loadKnownDevices() -> [KnownDevice] {
+        guard let data = UserDefaults.standard.data(forKey: knownDevicesKey),
+              let list = try? JSONDecoder().decode([KnownDevice].self, from: data) else { return [] }
+        return list
+    }
+
+    /// Forgets a phone in the list. Its pairing still works until Reset Pairing.
+    func forgetDevice(_ name: String) {
+        knownDevices.removeAll { $0.name == name }
+        saveKnownDevices()
+    }
+
+    private func saveKnownDevices() {
+        if let data = try? JSONEncoder().encode(knownDevices) {
+            UserDefaults.standard.set(data, forKey: Self.knownDevicesKey)
+        }
+    }
+
+    /// Records that `client` is (or was, until now) connected.
+    private func remember(_ client: Client) {
+        guard let name = client.device else { return }
+        knownDevices.removeAll { $0.name == name }
+        knownDevices.insert(KnownDevice(name: name, lastSeen: .now, via: client.via), at: 0)
+        if knownDevices.count > 12 { knownDevices.removeLast(knownDevices.count - 12) }
+        saveKnownDevices()
+    }
     private(set) var pairing: RemotePairing?
 
     @ObservationIgnored private weak var store: AppStore?
@@ -203,13 +248,17 @@ final class RemoteServer {
     }
 
     private func drop(_ id: ObjectIdentifier) {
+        if let client = clients[id] { remember(client) }
         clients[id]?.connection.cancel()
         clients[id] = nil
         updateDevices()
     }
 
     private func updateDevices() {
-        connectedDevices = clients.values.compactMap(\.device).sorted()
+        connectedDevices = clients.values.compactMap { c in
+            c.device.map { ConnectedDevice(id: ObjectIdentifier(c), name: $0, via: c.via, since: c.connectedAt) }
+        }
+        .sorted { $0.since < $1.since }
     }
 
     private func receive(on client: Client, id: ObjectIdentifier) {
@@ -252,6 +301,7 @@ final class RemoteServer {
         switch action {
         case .hello(let device, _):
             client.device = device
+            remember(client)
             updateDevices()
             return nil
         case .answer(let agentID, let decision):
@@ -583,6 +633,25 @@ final class RemoteServer {
         var pendingOutput = Data()
         var flushScheduled = false
 
-        init(connection: NWConnection) { self.connection = connection }
+        let connectedAt = Date.now
+        /// How the phone reached this Mac: "Tailscale", "Wi-Fi" or "This Mac" (the Simulator).
+        let via: String
+
+        init(connection: NWConnection) {
+            self.connection = connection
+            via = Self.via(connection.endpoint)
+        }
+
+        private static func via(_ endpoint: NWEndpoint) -> String {
+            guard case .hostPort(let host, _) = endpoint else { return "Wi-Fi" }
+            var address = "\(host)"
+            if let percent = address.firstIndex(of: "%") { address = String(address[..<percent]) }
+            if address.hasPrefix("::ffff:") { address = String(address.dropFirst(7)) }
+            if address == "127.0.0.1" || address == "::1" { return "This Mac" }
+            let parts = address.split(separator: ".").compactMap { Int($0) }
+            if parts.count == 4, parts[0] == 100, (64...127).contains(parts[1]) { return "Tailscale" }
+            if address.lowercased().hasPrefix("fd7a:115c:a1e0") { return "Tailscale" }
+            return "Wi-Fi"
+        }
     }
 }

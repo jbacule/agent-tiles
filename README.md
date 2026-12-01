@@ -28,11 +28,11 @@ Another app, such as a voice assistant or any Claude Code session, can watch and
 
 It shares status only, never what a session says: no titles, prompts, replies, tool details or terminal output. So a controller signed in to one Claude account can watch profiles on other accounts without their content crossing over. Sessions and prompts it starts run on the profile's own account.
 
-## Agent Tiles for iPhone
+## Agent Tiles Mobile (iPhone)
 
 A remote for the Mac app (the iPhone can't run Claude Code itself). It lists every agent by state, with needs-you first; the ring in the header opens each profile's plan usage. Opening an agent shows its terminal live (tap to type, with Esc, Tab and arrows), or its conversation as a chat: prompts, replies, tool calls with an output preview, edits as diffs, to-do lists, pictures (yours, screenshots and image files Claude names), and the model and context size. The paperclip attaches photos or files: the Mac saves them to a temporary folder and types their paths, so pictures arrive as `[Image #N]`, as if dropped on the terminal. You can message it (while it works, the message is queued for after the turn), interrupt it (Esc), Allow, Always Allow or Deny permission prompts, start a session in any project, and stop a session. Questions are still answered on the Mac.
 
-- **Turn it on:** Settings ▸ iPhone ▸ Allow iPhone Connections, then scan the pairing code with the iPhone app (or send it **Copy Pairing Link**).
+- **Turn it on:** Settings ▸ Mobile ▸ Allow Mobile Connections, then scan the pairing code with the phone app (or send it **Copy Pairing Link**). **Devices** lists the phones connected now (and how: Wi-Fi or Tailscale) and the ones seen before.
 - **Network:** same Wi-Fi (Bonjour), or anywhere over Tailscale (the code includes the Mac's Tailscale address). Port 47820, or 47821 for Agent Tiles Dev. No cloud relay, so there are no notifications while the app is closed.
 - **Privacy:** the phone sees status, session titles, plan usage, the permission request it's answering and the conversation of the agent it has open. It never sees tool output or file contents. Traffic is TLS with a key from the pairing code. **Reset Pairing** makes a new key and disconnects every phone.
 - **TestFlight:** `scripts/testflight.sh` archives the `AgentTilesMobile` target and uploads it (build number = UTC timestamp). `--no-upload` only exports an `.ipa` to `build/ios`.

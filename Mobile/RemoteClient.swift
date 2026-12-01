@@ -100,7 +100,7 @@ final class RemoteClient {
             }
             guard wantsConnection, !Task.isCancelled else { return }
             status = .offline("Can't reach \(pairing.macName). Check that Agent Tiles is open there with "
-                              + "Settings ▸ iPhone on, and that this iPhone is on the same Wi-Fi or on Tailscale.")
+                              + "Settings ▸ Mobile on, and that this phone is on the same Wi-Fi or on Tailscale.")
             try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
             delay = min(delay * 2, 15)
         }

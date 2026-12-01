@@ -1,7 +1,7 @@
 import SwiftUI
 import VisionKit
 
-/// First run (and "Pair a Different Mac"): scan the code from Agent Tiles ▸ Settings ▸ iPhone, or paste its link.
+/// First run (and "Pair a Different Mac"): scan the code from Agent Tiles ▸ Settings ▸ Mobile, or paste its link.
 struct PairingView: View {
     @Environment(RemoteClient.self) private var client
     @Environment(\.dismiss) private var dismiss
@@ -34,8 +34,8 @@ struct PairingView: View {
                 .padding(.top, isSheet ? 0 : 28)
 
                 VStack(alignment: .leading, spacing: 14) {
-                    step(1, "On your Mac, open Agent Tiles ▸ Settings ▸ iPhone.")
-                    step(2, "Turn on Allow iPhone Connections.")
+                    step(1, "On your Mac, open Agent Tiles ▸ Settings ▸ Mobile.")
+                    step(2, "Turn on Allow Mobile Connections.")
                     step(3, "Scan the pairing code shown there.")
                 }
                 .card(padding: 16)
