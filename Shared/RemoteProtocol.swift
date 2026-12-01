@@ -27,6 +27,9 @@ struct RemoteSnapshot: Codable, Equatable, Sendable {
     var profiles: [RemoteProfile]
     var projects: [RemoteProject]
     var agents: [RemoteAgent]
+    /// The Mac's addresses now (Wi-Fi, then Tailscale). The phone saves them into its pairing, so a new Wi-Fi or
+    /// a Tailscale address set up after pairing works without scanning the code again.
+    var addresses: [String]?
 }
 
 struct RemoteProfile: Codable, Equatable, Identifiable, Sendable {

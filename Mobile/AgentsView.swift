@@ -51,8 +51,16 @@ struct AgentsView: View {
         }
         .sensoryFeedback(.warning, trigger: needsYouCount) { old, new in new > old }
         #if DEBUG
-        // Simulator testing: `SIMCTL_CHILD_AGENT_TILES_OPEN=usage` opens Plan Usage, `=agent[:<id>]` an agent.
-        .onAppear { if ProcessInfo.processInfo.environment["AGENT_TILES_OPEN"] == "usage" { showUsage = true } }
+        // Simulator testing: `SIMCTL_CHILD_AGENT_TILES_OPEN=usage` opens Plan Usage, `=settings` Settings,
+        // `=agent[:<id>]` an agent.
+        .onAppear {
+            let open = ProcessInfo.processInfo.environment["AGENT_TILES_OPEN"]
+            if open == "usage" { showUsage = true }
+            if open == "settings" {
+                // After the first snapshot, so learned addresses show.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { showSettings = true }
+            }
+        }
         .onChange(of: client.snapshot?.agents.map(\.id)) { _, ids in
             // `=agent` opens the first agent, `=agent:<id>` that one.
             guard selected == nil, let open = ProcessInfo.processInfo.environment["AGENT_TILES_OPEN"],

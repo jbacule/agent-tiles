@@ -112,6 +112,16 @@ final class RemoteServer {
         return Array(NSOrderedSet(array: lan + tailnet)) as? [String] ?? lan + tailnet
     }
 
+    @ObservationIgnored private var addressCache: (addresses: [String], at: Date)?
+
+    /// `addresses()`, looked up at most every 15 seconds (snapshots are built twice a second).
+    private func currentAddresses() -> [String] {
+        if let cache = addressCache, Date.now.timeIntervalSince(cache.at) < 15 { return cache.addresses }
+        let addresses = Self.addresses()
+        addressCache = (addresses, .now)
+        return addresses
+    }
+
     // MARK: Listening
 
     private func start() {
@@ -537,7 +547,7 @@ final class RemoteServer {
                                activity: Self.activity(t))
         }
         return RemoteSnapshot(macName: Host.current().localizedName ?? "Mac", profiles: profiles,
-                              projects: projects, agents: agents)
+                              projects: projects, agents: agents, addresses: currentAddresses())
     }
 
     /// The working agent's last output line, minus the echo of a prompt it was just sent ("> …").

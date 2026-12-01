@@ -198,6 +198,7 @@ final class RemoteClient {
         switch message {
         case .snapshot(let s):
             snapshot = s
+            learnAddresses(s)
         case .transcript(let agentID, let entries, let reset):
             if reset || transcripts[agentID] == nil {
                 transcripts[agentID] = entries
@@ -222,6 +223,17 @@ final class RemoteClient {
             guard let cont = pending.removeValue(forKey: id) else { return }
             if let error { cont.resume(throwing: Failure(message: error)) } else { cont.resume() }
         }
+    }
+
+    /// Keeps the saved pairing's addresses (and Mac name) current, so the next connection can use an address the
+    /// Mac got after pairing, like Tailscale's. The key and Bonjour name stay as scanned.
+    private func learnAddresses(_ s: RemoteSnapshot) {
+        guard var p = pairing, let addresses = s.addresses, !addresses.isEmpty else { return }
+        guard addresses != p.hosts || s.macName != p.macName else { return }
+        p.hosts = addresses
+        p.macName = s.macName
+        pairing = p
+        PairingStore.save(p)
     }
 
     // MARK: Actions
