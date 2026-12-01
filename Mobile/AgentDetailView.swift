@@ -471,7 +471,7 @@ private struct ToolCard: View {
 /// tint), roomy lines, a gap between paragraphs, and ``` fences as code blocks.
 private struct MarkdownText: View {
     let text: String
-    var size: CGFloat = 15
+    var size: CGFloat = 14
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -514,7 +514,7 @@ private struct MarkdownText: View {
 struct ProseText: View {
     @Environment(\.themePalette) private var palette
     let text: String
-    var size: CGFloat = 15
+    var size: CGFloat = 14
 
     var body: some View {
         Text(attributed)
