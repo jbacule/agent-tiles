@@ -61,8 +61,8 @@ struct PairingView: View {
                     Text(error).font(.system(size: 14)).foregroundStyle(Theme.error)
                 }
 
-                Text("Your iPhone and Mac need to be on the same Wi-Fi, or both on Tailscale. Only the session titles "
-                     + "and permission requests are shared, never prompts, replies or terminal output.")
+                Text("Your iPhone and Mac need to be on the same Wi-Fi, or both on Tailscale. The conversation of the "
+                     + "agent you open is shared (prompts, replies and tool calls), never tool output or files.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)

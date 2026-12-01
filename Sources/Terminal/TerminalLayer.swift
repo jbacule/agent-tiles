@@ -108,6 +108,16 @@ final class PTYBackend: NSObject, TerminalBackend {
         views[terminalID]?.send(txt: text)
     }
 
+    /// Raw bytes to the program, e.g. keys typed in the iPhone's mirror of this terminal.
+    func send(bytes: Data, to terminalID: UUID) {
+        views[terminalID]?.send(data: ArraySlice(bytes))
+    }
+
+    /// The emulator state of a running terminal (screen, scrollback, size).
+    func emulator(_ terminalID: UUID) -> Terminal? {
+        views[terminalID]?.getTerminal()
+    }
+
     func terminate(_ terminalID: UUID) {
         guard let view = views.removeValue(forKey: terminalID) else { return }
         terminating.insert(terminalID)

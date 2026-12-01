@@ -20,6 +20,14 @@ final class RemoteClient {
     /// The last snapshot. Kept while offline so the list doesn't go blank; `isStale` says so.
     private(set) var snapshot: RemoteSnapshot?
     var isStale: Bool { status != .connected }
+    /// Conversations received for watched agents, by agent. Nil until the Mac has sent one.
+    private(set) var transcripts: [UUID: [RemoteEntry]] = [:]
+    /// The agent whose conversation is open.
+    private(set) var watching: UUID?
+    /// The agent whose terminal is mirrored.
+    private(set) var mirroring: UUID?
+    /// Gets the mirrored terminal's `screen` and `output` messages (the mirror view feeds them to its emulator).
+    @ObservationIgnored var terminalSink: ((RemoteMessage) -> Void)?
 
     @ObservationIgnored private var connection: NWConnection?
     @ObservationIgnored private var buffer = LineBuffer()
@@ -148,6 +156,8 @@ final class RemoteClient {
             do {
                 try await perform(.hello(device: UIDevice.current.name, version: RemoteProtocol.version))
                 if connection === c { status = .connected }
+                if let watching { try? await perform(.watch(agentID: watching)) }
+                if let mirroring { try? await perform(.watchTerminal(agentID: mirroring)) }
             } catch {
                 connectionLost(c)
             }
@@ -188,6 +198,18 @@ final class RemoteClient {
         switch message {
         case .snapshot(let s):
             snapshot = s
+        case .transcript(let agentID, let entries, let reset):
+            if reset || transcripts[agentID] == nil {
+                transcripts[agentID] = entries
+            } else {
+                var list = transcripts[agentID] ?? []
+                let known = Set(list.suffix(200).map(\.id))
+                list.append(contentsOf: entries.filter { !known.contains($0.id) })
+                if list.count > 600 { list.removeFirst(list.count - 600) }
+                transcripts[agentID] = list
+            }
+        case .screen(let agentID, _, _, _), .output(let agentID, _):
+            if agentID == mirroring { terminalSink?(message) }
         case .reply(let id, let error):
             guard let cont = pending.removeValue(forKey: id) else { return }
             if let error { cont.resume(throwing: Failure(message: error)) } else { cont.resume() }
@@ -210,6 +232,30 @@ final class RemoteClient {
                 self?.pending.removeValue(forKey: id)?.resume(throwing: Failure(message: "Your Mac didn't answer."))
             }
         }
+    }
+
+    /// Opens (or, with nil, closes) an agent's live conversation.
+    func watch(_ agentID: UUID?) {
+        guard watching != agentID else { return }
+        watching = agentID
+        guard status == .connected else { return }
+        Task { try? await perform(.watch(agentID: agentID)) }
+    }
+
+    /// Starts (or, with nil, stops) mirroring an agent's terminal.
+    func mirror(_ agentID: UUID?) {
+        guard mirroring != agentID else { return }
+        mirroring = agentID
+        guard status == .connected else { return }
+        Task { try? await perform(.watchTerminal(agentID: agentID)) }
+    }
+
+    /// Keys typed in the mirror. Sent right away and in order, without waiting for the Mac's reply.
+    func sendInput(_ data: Data, to agentID: UUID) {
+        guard let connection, let line = RemoteCoding.line(RemoteRequest(id: nextID, action: .input(agentID: agentID, data: data)))
+        else { return }
+        nextID += 1
+        connection.send(content: line, completion: .contentProcessed { _ in })
     }
 
     // MARK: Lookups

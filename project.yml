@@ -102,6 +102,8 @@ targets:
     sources:
       - path: Mobile
       - path: Shared
+    dependencies:
+      - package: SwiftTerm
     info:
       path: Mobile/Info.plist
       properties:
@@ -111,7 +113,8 @@ targets:
         LSRequiresIPhoneOS: true
         UILaunchScreen:
           UIColorName: LaunchBackground
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Landscape gives the terminal mirror room for the Mac's columns.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIUserInterfaceStyle: Dark
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Scan the pairing code that Agent Tiles shows on your Mac.

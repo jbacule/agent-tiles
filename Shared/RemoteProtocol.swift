@@ -8,7 +8,8 @@ import CryptoKit
 // and nothing travels in the clear. One JSON message per line in each direction.
 //
 // What crosses: profiles (name, theme, plan usage), projects (name, branch), and each agent's state, timing, session
-// title and the permission request it's waiting on. Never prompts, replies or terminal output.
+// title, current activity and the permission request it's waiting on. The conversation itself (prompts, replies and
+// tool calls, read from Claude's transcript) is sent only for the agent the phone has open (`watch`).
 
 enum RemoteProtocol {
     static let version = 1
@@ -80,6 +81,8 @@ struct RemoteAgent: Codable, Equatable, Identifiable, Sendable {
     var updatedAt: Date
     var turnStartedAt: Date?
     var turnEndedAt: Date?
+    /// While working: the last line of terminal output, e.g. "Reading Sources/App.swift".
+    var activity: String?
 
     struct Request: Codable, Equatable, Sendable {
         /// Questions are answered on the Mac; permissions can be answered here.
@@ -90,12 +93,41 @@ struct RemoteAgent: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// One item of an agent's conversation.
+struct RemoteEntry: Codable, Equatable, Identifiable, Sendable {
+    enum Kind: String, Codable, Sendable {
+        /// A prompt the user sent (or a slash command).
+        case user
+        /// Claude's reply text (Markdown).
+        case assistant
+        /// A tool call: `tool` is its name, `text` a one-line summary of its input.
+        case tool
+        /// Something that happened, e.g. "Interrupted".
+        case note
+    }
+
+    var id: String
+    var kind: Kind
+    var text: String
+    var tool: String?
+    var date: Date?
+}
+
 // MARK: - Requests (iPhone → Mac) and replies
 
 enum RemoteAction: Codable, Sendable {
     case hello(device: String, version: Int)
     case answer(agentID: UUID, decision: RemoteDecision)
+    /// Typed into the agent's terminal. While it's working Claude queues it for after the current turn.
     case sendPrompt(agentID: UUID, text: String)
+    /// Esc: stops the current turn, like pressing Esc in the terminal.
+    case interrupt(agentID: UUID)
+    /// Streams this agent's conversation (`RemoteMessage.transcript`); nil stops.
+    case watch(agentID: UUID?)
+    /// Mirrors this agent's terminal (`RemoteMessage.screen`, then `output`); nil stops.
+    case watchTerminal(agentID: UUID?)
+    /// Keys typed into the mirrored terminal, as the bytes a terminal sends (UTF-8 text, Esc, arrows, Tab…).
+    case input(agentID: UUID, data: Data)
     case stop(agentID: UUID)
     case start(projectID: UUID, prompt: String?, worktree: Bool)
 }
@@ -113,12 +145,21 @@ enum RemoteMessage: Codable, Sendable {
     case snapshot(RemoteSnapshot)
     /// The answer to request `id`; `error` is nil when it worked.
     case reply(id: Int, error: String?)
+    /// Conversation of the watched agent: with `reset` the whole (recent) conversation, otherwise new entries.
+    case transcript(agentID: UUID, entries: [RemoteEntry], reset: Bool)
+    /// The mirrored terminal from scratch: its size, then escape sequences that redraw its scrollback and screen.
+    /// Sent when mirroring starts and whenever the Mac terminal is resized or switches screens.
+    case screen(agentID: UUID, cols: Int, rows: Int, data: Data)
+    /// New output of the mirrored terminal, exactly as the program wrote it.
+    case output(agentID: UUID, data: Data)
 }
 
 enum RemoteCoding {
     static let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .secondsSince1970
+        // Stable output, so the Mac can tell when a snapshot really changed by comparing bytes.
+        e.outputFormatting = .sortedKeys
         return e
     }()
     static let decoder: JSONDecoder = {

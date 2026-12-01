@@ -8,8 +8,9 @@ import Network
 /// (0600), and travels to the phone only in the pairing code. Reset Pairing makes a new key, which disconnects every
 /// phone. Messages are described in `Shared/RemoteProtocol.swift`.
 ///
-/// The phone sees status, session titles and the permission request it's asked to answer; no prompts, replies or
-/// terminal output (unlike MCP's `ControlTools`, which share no titles: the phone is the user's own paired device).
+/// The phone sees status, session titles, each working agent's activity line and the permission request it's asked to
+/// answer. For the one agent it has open (`watch`), it also gets the conversation from Claude's transcript: prompts,
+/// replies and one-line tool calls, never tool output. It's the user's own paired device.
 @MainActor
 @Observable
 final class RemoteServer {
@@ -39,6 +40,9 @@ final class RemoteServer {
 
     static func install(on store: AppStore) {
         shared.store = store
+        store.outputObservers.append { id, text in
+            MainActor.assumeIsolated { RemoteServer.shared.terminalOutput(id, text) }
+        }
         if shared.isEnabled { shared.start() }
     }
 
@@ -129,8 +133,12 @@ final class RemoteServer {
         }
         listener.start(queue: .main)
         self.listener = listener
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-            Task { @MainActor in RemoteServer.shared.pushIfChanged() }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+            Task { @MainActor in
+                RemoteServer.shared.pushIfChanged()
+                RemoteServer.shared.pushTranscripts()
+                RemoteServer.shared.checkMirrors()
+            }
         }
     }
 
@@ -248,13 +256,136 @@ final class RemoteServer {
             }
             return nil
         case .sendPrompt(let agentID, let text):
-            return tool("send_prompt", ["agent_id": agentID.uuidString, "text": text])
+            return sendPrompt(text, to: agentID, store: store)
+        case .interrupt(let agentID):
+            guard let t = store.terminals[agentID], t.isAgent else { return "That agent has stopped." }
+            guard t.state == .working else { return "The agent isn't working on anything." }
+            store.backend?.send("\u{1b}", to: t.id)
+            return nil
+        case .watchTerminal(let agentID):
+            client.mirroring = agentID
+            client.mirrorShape = nil
+            client.pendingOutput.removeAll()
+            if let agentID {
+                guard store.terminals[agentID] != nil else { return "That agent has stopped." }
+                sendScreen(to: client)
+            }
+            return nil
+        case .input(let agentID, let data):
+            guard store.terminals[agentID] != nil else { return "That agent has stopped." }
+            TerminalLayer.backend?.send(bytes: data, to: agentID)
+            return nil
+        case .watch(let agentID):
+            client.watching = agentID
+            client.tail = nil
+            client.sentEmpty = false
+            if agentID != nil { pushTranscript(to: client) }
+            return nil
         case .stop(let agentID):
             return tool("stop_session", ["agent_id": agentID.uuidString])
         case .start(let projectID, let prompt, let worktree):
             var args: [String: Any] = ["project_id": projectID.uuidString, "worktree": worktree]
             if let prompt, !prompt.isEmpty { args["prompt"] = prompt }
             return tool("start_session", args)
+        }
+    }
+
+    /// Like `ControlTools`' send_prompt, but also while working: Claude queues it for after the current turn.
+    private func sendPrompt(_ raw: String, to agentID: UUID, store: AppStore) -> String? {
+        guard let t = store.terminals[agentID], t.isAgent else { return "That agent has stopped." }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\r", with: "")
+        guard !text.isEmpty else { return "The prompt is empty." }
+        if t.state == .needsYou { return "Answer the agent's request first." }
+        // Typed as one paste, then Return on its own: Return inside the same burst is taken as a new line.
+        store.backend?.send(text, to: t.id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { store.backend?.send("\r", to: agentID) }
+        return nil
+    }
+
+    // MARK: Conversation
+
+    private func pushTranscripts() {
+        for client in clients.values where client.watching != nil { pushTranscript(to: client) }
+    }
+
+    /// Sends what's new in the watched agent's transcript. Starts over when the session changes (e.g. `/clear`).
+    private func pushTranscript(to client: Client) {
+        guard let store, let agentID = client.watching else { return }
+        guard let t = store.terminals[agentID], let sessionID = t.claudeSessionID else {
+            if !client.sentEmpty {
+                client.sentEmpty = true
+                send(.transcript(agentID: agentID, entries: [], reset: true), to: client)
+            }
+            return
+        }
+        if client.tail?.sessionID != sessionID {
+            guard let project = store.project(t.projectID),
+                  let url = SessionRename.transcript(sessionID: sessionID,
+                                                     accountDirectory: store.claudeDirectory(forProject: project))
+            else {
+                if !client.sentEmpty {
+                    client.sentEmpty = true
+                    send(.transcript(agentID: agentID, entries: [], reset: true), to: client)
+                }
+                return
+            }
+            client.tail = RemoteTranscriptFollower(url: url, sessionID: sessionID)
+            client.needsReset = true
+        }
+        guard var tail = client.tail else { return }
+        guard let lines = tail.read() else {
+            client.tail = nil
+            return
+        }
+        client.tail = tail
+        let reset = client.needsReset
+        guard reset || !lines.isEmpty else { return }
+        var entries = lines.flatMap(RemoteTranscript.entries(from:))
+        if reset, entries.count > Self.transcriptLimit { entries = Array(entries.suffix(Self.transcriptLimit)) }
+        client.needsReset = false
+        client.sentEmpty = true
+        guard reset || !entries.isEmpty else { return }
+        send(.transcript(agentID: agentID, entries: entries, reset: reset), to: client)
+    }
+
+    private static let transcriptLimit = 400
+
+    // MARK: Terminal mirror
+
+    /// Redraws the mirrored terminal on the phone from scratch.
+    private func sendScreen(to client: Client) {
+        guard let id = client.mirroring, let terminal = TerminalLayer.backend?.emulator(id) else { return }
+        client.pendingOutput.removeAll()
+        client.mirrorShape = MirrorShape(cols: terminal.cols, rows: terminal.rows,
+                                         alternate: terminal.isCurrentBufferAlternate)
+        send(.screen(agentID: id, cols: terminal.cols, rows: terminal.rows, data: TerminalMirror.snapshot(terminal)),
+             to: client)
+    }
+
+    /// Output goes out in small batches (about 30 per second) rather than one message per chunk.
+    private func terminalOutput(_ id: UUID, _ text: String) {
+        for client in clients.values where client.mirroring == id && client.mirrorShape != nil {
+            client.pendingOutput.append(contentsOf: text.utf8)
+            guard !client.flushScheduled else { continue }
+            client.flushScheduled = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.033) { [weak self, weak client] in
+                guard let self, let client else { return }
+                client.flushScheduled = false
+                guard let id = client.mirroring, !client.pendingOutput.isEmpty else { return }
+                let data = client.pendingOutput
+                client.pendingOutput.removeAll()
+                self.send(.output(agentID: id, data: data), to: client)
+            }
+        }
+    }
+
+    /// A resize or a switch between the main and alternate screen can't be replayed from output alone: redraw.
+    private func checkMirrors() {
+        for client in clients.values {
+            guard let id = client.mirroring, let shape = client.mirrorShape,
+                  let terminal = TerminalLayer.backend?.emulator(id) else { continue }
+            let now = MirrorShape(cols: terminal.cols, rows: terminal.rows, alternate: terminal.isCurrentBufferAlternate)
+            if now != shape { sendScreen(to: client) }
         }
     }
 
@@ -311,10 +442,23 @@ final class RemoteServer {
                                title: t.title, branch: session?.gitBranch ?? project?.gitBranch,
                                inWorktree: inWorktree, state: state, request: request,
                                inBackground: store.isBackground(t.id), updatedAt: t.updatedAt,
-                               turnStartedAt: t.turnStartedAt, turnEndedAt: t.turnEndedAt)
+                               turnStartedAt: t.turnStartedAt, turnEndedAt: t.turnEndedAt,
+                               activity: Self.activity(t))
         }
         return RemoteSnapshot(macName: Host.current().localizedName ?? "Mac", profiles: profiles,
                               projects: projects, agents: agents)
+    }
+
+    /// The working agent's last output line, minus the echo of a prompt it was just sent ("> …").
+    private static func activity(_ t: TerminalSession) -> String? {
+        guard t.state == .working, !t.lastActivity.isEmpty, !t.lastActivity.hasPrefix(">") else { return nil }
+        return t.lastActivity
+    }
+
+    struct MirrorShape: Equatable {
+        var cols: Int
+        var rows: Int
+        var alternate: Bool
     }
 
     /// Touched only on the main queue (connections run on `.main`).
@@ -323,6 +467,17 @@ final class RemoteServer {
         var buffer = LineBuffer()
         /// Set by `hello`; snapshots go only to clients that said hello.
         var device: String?
+        /// The agent whose conversation this phone has open.
+        var watching: UUID?
+        var tail: RemoteTranscriptFollower?
+        var needsReset = false
+        /// An empty reset was sent while the agent had no transcript yet.
+        var sentEmpty = false
+        /// The agent whose terminal this phone mirrors, the size it was drawn at, and output not sent yet.
+        var mirroring: UUID?
+        var mirrorShape: MirrorShape?
+        var pendingOutput = Data()
+        var flushScheduled = false
 
         init(connection: NWConnection) { self.connection = connection }
     }

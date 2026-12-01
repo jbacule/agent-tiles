@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// The main screen: every agent on the Mac, grouped by state (needs you first), with usage per profile.
+/// The main screen: every agent on the Mac, grouped by state (needs you first). Plan usage sits behind a small
+/// ring in the header so it doesn't push the agents down.
 struct AgentsView: View {
     @Environment(RemoteClient.self) private var client
     @Binding var profileFilter: String
     @State private var selected: RemoteAgent.ID?
     @State private var showNewSession = false
     @State private var showSettings = false
+    @State private var showUsage = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -16,7 +18,6 @@ struct AgentsView: View {
                     if let snapshot = client.snapshot {
                         if snapshot.profiles.count > 1 { profileChips(snapshot) }
                         if case .offline(let why) = client.status { banner(why) }
-                        usage(snapshot)
                         agentSections(snapshot)
                     } else {
                         waiting
@@ -32,11 +33,16 @@ struct AgentsView: View {
         .background(Theme.bg.ignoresSafeArea())
         .sheet(item: Binding(get: { selected.map(AgentRef.init) }, set: { selected = $0?.id })) { ref in
             AgentDetailView(agentID: ref.id)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
                 .presentationBackground { Theme.panel }
         }
         .sheet(isPresented: $showNewSession) {
             NewSessionView(initialProfile: UUID(uuidString: profileFilter))
+                .presentationBackground { Theme.panel }
+        }
+        .sheet(isPresented: $showUsage) {
+            UsageSheet(profileFilter: filterID)
+                .presentationDetents([.medium, .large])
                 .presentationBackground { Theme.panel }
         }
         .sheet(isPresented: $showSettings) {
@@ -44,6 +50,13 @@ struct AgentsView: View {
                 .presentationBackground { Theme.panel }
         }
         .sensoryFeedback(.warning, trigger: needsYouCount) { old, new in new > old }
+        #if DEBUG
+        // Simulator testing: `SIMCTL_CHILD_AGENT_TILES_OPEN=usage` opens Plan Usage, `=agent` the first agent.
+        .onAppear { if ProcessInfo.processInfo.environment["AGENT_TILES_OPEN"] == "usage" { showUsage = true } }
+        .onChange(of: client.snapshot?.agents.first?.id) { _, id in
+            if ProcessInfo.processInfo.environment["AGENT_TILES_OPEN"] == "agent", selected == nil { selected = id }
+        }
+        #endif
     }
 
     private var needsYouCount: Int { client.snapshot?.agents.filter { $0.state == .needsYou }.count ?? 0 }
@@ -67,6 +80,9 @@ struct AgentsView: View {
                 }
             }
             Spacer()
+            if let snapshot = client.snapshot, let percent = usagePercent(snapshot) {
+                UsageRingButton(percent: percent) { showUsage = true }
+            }
             iconButton("plus", label: "New Session") { showNewSession = true }
                 .disabled(client.status != .connected)
             iconButton("gearshape", label: "Settings") { showSettings = true }
@@ -176,15 +192,9 @@ struct AgentsView: View {
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder private func usage(_ snapshot: RemoteSnapshot) -> some View {
-        // All Profiles shows only profiles with usage; one profile also shows why it has none.
-        let profiles = snapshot.profiles.filter { filterID == nil ? $0.usage != nil : $0.id == filterID }
-        if !profiles.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(profiles) { p in UsageRow(profile: p, showName: profiles.count > 1 || snapshot.profiles.count > 1) }
-            }
-            .card()
-        }
+    /// The highest 5-hour usage among the profiles in view, or nil when none report usage.
+    private func usagePercent(_ snapshot: RemoteSnapshot) -> Double? {
+        snapshot.profiles.filter { filterID == nil || $0.id == filterID }.compactMap { $0.usage?.fiveHourPercent }.max()
     }
 
     // MARK: Agents
@@ -316,6 +326,59 @@ struct AgentRow: View {
     }
 }
 
+/// Header button: a ring filled to the 5-hour usage, with the percent inside. Opens `UsageSheet`.
+struct UsageRingButton: View {
+    let percent: Double
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(Theme.raise)
+                Circle().stroke(Theme.line2, lineWidth: 3).padding(4)
+                Circle()
+                    .trim(from: 0, to: min(max(percent, 0), 100) / 100)
+                    .stroke(UsageRow.color(percent), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(4)
+                (Text("\(Int(percent.rounded()))")
+                    + Text("%").font(.system(size: 8.5, weight: .bold)))
+                    .font(.system(size: 12, weight: .bold).monospacedDigit())
+                    .foregroundStyle(Theme.fg)
+            }
+            .frame(width: 42, height: 42)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Plan Usage")
+        .accessibilityValue("\(Int(percent.rounded())) percent of the 5-hour limit")
+    }
+}
+
+/// Every profile's plan usage (or only the filtered one), opened from the header ring.
+struct UsageSheet: View {
+    @Environment(RemoteClient.self) private var client
+    @Environment(\.dismiss) private var dismiss
+    let profileFilter: UUID?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Text("Plan Usage").font(.system(size: 22, weight: .bold)).foregroundStyle(Theme.fg)
+                    Spacer()
+                    Button("Done") { dismiss() }.buttonStyle(TileButtonStyle(compact: true))
+                }
+                let profiles = (client.snapshot?.profiles ?? []).filter { profileFilter == nil || $0.id == profileFilter }
+                ForEach(profiles) { p in
+                    UsageRow(profile: p, showName: true).card()
+                }
+            }
+            .padding(20)
+        }
+        .background(Theme.panel.ignoresSafeArea())
+    }
+}
+
 /// A profile's 5-hour and weekly plan usage.
 struct UsageRow: View {
     let profile: RemoteProfile
@@ -339,7 +402,7 @@ struct UsageRow: View {
     }
 
     private func meter(_ label: String, _ percent: Double, resets: Date?) -> some View {
-        let color = percent >= 90 ? Theme.error : percent >= 70 ? Theme.attention : Theme.accent
+        let color = Self.color(percent)
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(label).font(.system(size: 12.5)).foregroundStyle(Theme.muted)
@@ -360,5 +423,9 @@ struct UsageRow: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    static func color(_ percent: Double) -> ThemeColor {
+        percent >= 90 ? Theme.error : percent >= 70 ? Theme.attention : Theme.accent
     }
 }

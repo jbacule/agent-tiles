@@ -17,10 +17,10 @@ struct iPhoneSettingsView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     SettingsSwitchRow(
                         title: "Allow iPhone Connections",
-                        detail: "Your iPhone can see agents, session titles and plan usage, answer permission "
-                            + "prompts, send prompts and start or stop sessions. It never sees prompts, replies or "
-                            + "terminal output. Works on the same Wi-Fi, or anywhere over Tailscale. Traffic is "
-                            + "encrypted with the key in the pairing code.",
+                        detail: "Your iPhone can see agents, plan usage and each agent's conversation (prompts, "
+                            + "replies and tool calls, never tool output), chat with agents, answer permission "
+                            + "prompts and start or stop sessions. Works on the same Wi-Fi, or anywhere over "
+                            + "Tailscale. Traffic is encrypted with the key in the pairing code.",
                         dot: nil, isOn: $server.isEnabled)
                     if server.isEnabled { status }
                 }
