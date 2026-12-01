@@ -3,7 +3,8 @@ import SwiftTerm
 import UIKit
 
 /// A live copy of an agent's terminal on the Mac, drawn by SwiftTerm at the Mac terminal's exact size (so Claude's
-/// layout, suggestions and menus look the same), scaled to fit the width. Pinch to zoom, drag to pan when zoomed.
+/// layout, suggestions and menus look the same). It opens at a readable size (drag sideways for long lines); pinch to
+/// zoom, and the zoom is remembered.
 /// Tap it to type: keys (with Esc, Ctrl, Tab and arrows from the bar above the keyboard) go to the Mac terminal.
 struct TerminalMirrorView: UIViewRepresentable {
     @Environment(RemoteClient.self) private var client
@@ -33,8 +34,12 @@ final class MirrorScrollView: UIScrollView, UIScrollViewDelegate, TerminalViewDe
     private static let font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
     private var fix = ScrollDownFix()
     private var hasScreen = false
-    /// Zoomed all the way out: stays fitted to the width as the view resizes (rotation, keyboard).
-    private var fitted = true
+    /// The zoom the user last pinched to (1 = 13pt text). Starts at about 9.5pt, readable on a phone.
+    private static let zoomKey = "mirror.zoom"
+    private var preferredZoom: CGFloat = {
+        let saved = UserDefaults.standard.double(forKey: zoomKey)
+        return saved > 0 ? CGFloat(saved) : 0.73
+    }()
     private var lastSize: CGSize = .zero
     private var palette: ThemePalette?
 
@@ -80,6 +85,7 @@ final class MirrorScrollView: UIScrollView, UIScrollViewDelegate, TerminalViewDe
             terminalView.isHidden = false
             hasScreen = true
             scrollToBottom()
+            setContentOffset(CGPoint(x: 0, y: contentOffset.y), animated: false)   // the prompt starts at the left
         case .output(_, let data):
             guard hasScreen else { return }
             feed(data)
@@ -117,14 +123,15 @@ final class MirrorScrollView: UIScrollView, UIScrollViewDelegate, TerminalViewDe
         terminalView.layoutIfNeeded()
         contentSize = size
         zoomScale = scale
-        fitWidth()
+        applyZoom()
     }
 
-    private func fitWidth() {
+    /// The preferred zoom, but never smaller than fitting the whole width (pinching out all the way shows it all).
+    private func applyZoom() {
         let width = terminalView.bounds.width
         guard width > 0, bounds.width > 0 else { return }
         minimumZoomScale = min(bounds.width / width, 1)
-        if fitted || zoomScale < minimumZoomScale { zoomScale = minimumZoomScale }
+        zoomScale = min(max(preferredZoom, minimumZoomScale), maximumZoomScale)
     }
 
     private func scrollToBottom() {
@@ -143,7 +150,7 @@ final class MirrorScrollView: UIScrollView, UIScrollViewDelegate, TerminalViewDe
         super.layoutSubviews()
         guard bounds.size != lastSize else { return }
         lastSize = bounds.size
-        fitWidth()
+        applyZoom()
         scrollToBottom()
     }
 
@@ -152,7 +159,8 @@ final class MirrorScrollView: UIScrollView, UIScrollViewDelegate, TerminalViewDe
     func scrollViewDidZoom(_ scrollView: UIScrollView) { anchorBottom() }
 
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
-        fitted = abs(scale - minimumZoomScale) < 0.01
+        preferredZoom = scale
+        UserDefaults.standard.set(Double(scale), forKey: Self.zoomKey)
     }
 
     // MARK: TerminalViewDelegate

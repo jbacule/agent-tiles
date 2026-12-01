@@ -179,7 +179,7 @@ struct AgentDetailView: View {
                 if mode == .chat {
                     composer(agent)
                 } else {
-                    Text("Tap the terminal to type. Pinch to zoom.")
+                    Text("Tap the terminal to type. Drag to see long lines, pinch to zoom.")
                         .font(.system(size: 12.5)).foregroundStyle(Theme.faint)
                         .frame(maxWidth: .infinity)
                 }
