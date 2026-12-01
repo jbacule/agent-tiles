@@ -147,7 +147,7 @@ struct AgentDetailView: View {
         let entries = client.transcripts[agentID]
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     if let entries {
                         if entries.isEmpty {
                             Text("No messages yet.")
@@ -323,11 +323,8 @@ private struct EntryView: View {
         case .user:
             HStack {
                 Spacer(minLength: 48)
-                Text(entry.text)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.fg)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 13).padding(.vertical, 9)
+                ProseText(text: entry.text)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(RoundedRectangle(cornerRadius: 16).fill(Theme.accent.opacity(0.22)))
                     .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.accent.opacity(0.35)))
             }
@@ -470,51 +467,76 @@ private struct ToolCard: View {
     }
 }
 
-/// Reply text: inline Markdown (bold, code, links), with ``` fences shown as code blocks.
+/// Reply text, set for reading on a phone: inline Markdown (bold, links, `code` in a smaller monospaced face on a
+/// tint), roomy lines, a gap between paragraphs, and ``` fences as code blocks.
 private struct MarkdownText: View {
     let text: String
+    var size: CGFloat = 15
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                 if segment.isCode {
                     ScrollView(.horizontal, showsIndicators: false) {
                         Text(segment.text)
-                            .font(Theme.monoSmall)
-                            .foregroundStyle(Theme.fg)
+                            .font(.system(size: 12, design: .monospaced))
+                            .lineSpacing(3)
+                            .foregroundStyle(Theme.fg.opacity(0.88))
                             .textSelection(.enabled)
-                            .padding(10)
+                            .padding(12)
                     }
                     .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raise))
                 } else {
-                    Text(Self.attributed(segment.text))
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.fg)
-                        .tint(Theme.accent)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+                    ProseText(text: segment.text, size: size)
                 }
             }
         }
     }
 
     private var segments: [(text: String, isCode: Bool)] {
-        text.components(separatedBy: "```").enumerated().compactMap { i, part in
+        text.components(separatedBy: "```").enumerated().flatMap { i, part -> [(String, Bool)] in
             if i % 2 == 1 {
                 // Drop the language name on the fence line.
                 let body = part.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
-                let code = body.count > 1 ? String(body[1]) : part
-                let trimmed = code.trimmingCharacters(in: .newlines)
-                return trimmed.isEmpty ? nil : (trimmed, true)
+                let code = (body.count > 1 ? String(body[1]) : part).trimmingCharacters(in: .newlines)
+                return code.isEmpty ? [] : [(code, true)]
             }
-            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : (trimmed, false)
+            // Paragraphs (blank-line separated) get their own spacing.
+            return part.components(separatedBy: "\n\n")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .map { ($0, false) }
         }
     }
+}
 
-    private static func attributed(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text,
-                               options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+/// One paragraph of prose with inline Markdown.
+struct ProseText: View {
+    @Environment(\.themePalette) private var palette
+    let text: String
+    var size: CGFloat = 15
+
+    var body: some View {
+        Text(attributed)
+            .font(.system(size: size))
+            .lineSpacing(size * 0.3)
+            .foregroundStyle(Theme.fg.opacity(0.9))
+            .tint(Theme.accent)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var attributed: AttributedString {
+        var a = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(text)
+        let codeBackground = Theme.raise.color(in: palette, dark: true)
+        let codeColor = Theme.fg.color(in: palette, dark: true)
+        for run in a.runs where run.inlinePresentationIntent?.contains(.code) == true {
+            a[run.range].font = .system(size: size - 2, design: .monospaced)
+            a[run.range].backgroundColor = codeBackground
+            a[run.range].foregroundColor = codeColor
+        }
+        return a
     }
 }
 
