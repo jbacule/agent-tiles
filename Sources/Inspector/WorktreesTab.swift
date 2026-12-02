@@ -10,6 +10,7 @@ struct WorktreeInfo: Identifiable, Hashable {
     let branch: String?
     /// Uncommitted or untracked files (a failing `git status` counts as changes).
     let hasChanges: Bool
+    let merge: WorktreeMergeStatus
     let modified: Date
 
     var name: String { URL(fileURLWithPath: path).lastPathComponent }
@@ -44,8 +45,10 @@ final class WorktreeList {
             let found = await Task.detached(priority: .utility) { Self.folders(in: folder) }.value
             for (path, modified) in found {
                 let dirty = await GitWorktree.hasChanges(at: path)
-                fresh.append(WorktreeInfo(path: path, projectPath: projectPath, branch: GitBranchReader.currentBranch(at: path),
-                                          hasChanges: dirty, modified: modified))
+                let branch = GitBranchReader.currentBranch(at: path)
+                let merge = await GitWorktree.mergeStatus(of: path, branch: branch, repo: projectPath)
+                fresh.append(WorktreeInfo(path: path, projectPath: projectPath, branch: branch,
+                                          hasChanges: dirty, merge: merge, modified: modified))
             }
         }
         loaded = true
@@ -250,6 +253,7 @@ private struct WorktreeRow: View {
                     .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.fg)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
+                MergeBadge(status: worktree.merge)
                 if let project {
                     WorktreeDiffBadge(worktree: worktree.path, project: project, now: now)
                 }
@@ -294,5 +298,36 @@ private struct WorktreeRow: View {
         parts.append(RelativeTime.short(worktree.modified, now: now))
         if !profiles.isEmpty { parts.append(profiles) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Merged / ahead / no commits, as a small pill on the worktree's row.
+private struct MergeBadge: View {
+    let status: WorktreeMergeStatus
+
+    var body: some View {
+        if let (text, color, help) = look {
+            Text(text)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(color)
+                .lineLimit(1).fixedSize()
+                .padding(.horizontal, 5).padding(.vertical, 1.5)
+                .background(RoundedRectangle(cornerRadius: 4).fill(color.opacity(0.14)))
+                .help(help)
+                .accessibilityLabel(help)
+        }
+    }
+
+    private var look: (String, ThemeColor, String)? {
+        switch status {
+        case .merged(let base):
+            ("Merged", Theme.done, "Its commits are on \(base), so removing it loses nothing committed")
+        case .ahead(let n, let base):
+            ("\(n) Unmerged", Theme.attention, "\(n) \(n == 1 ? "commit" : "commits") not on \(base) yet")
+        case .noCommits:
+            ("No Commits", Theme.faint, "It never committed anything of its own")
+        case .unknown:
+            nil
+        }
     }
 }

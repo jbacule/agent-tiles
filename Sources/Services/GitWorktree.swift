@@ -86,3 +86,94 @@ extension AppStore {
         return result
     }
 }
+
+/// Whether a worktree's commits have reached the project's main branch.
+enum WorktreeMergeStatus: Hashable {
+    /// Its commits are on the main branch: merged, fast-forwarded, or squash-merged.
+    case merged(into: String)
+    /// Commits the main branch doesn't have yet.
+    case ahead(Int, of: String)
+    /// It never committed anything of its own.
+    case noCommits
+    /// git couldn't tell (no main branch found, or an error).
+    case unknown
+}
+
+extension GitWorktree {
+    /// Results by "HEAD commit|base commits", so the squash check (which writes a throwaway commit object)
+    /// runs once per state, not on every refresh.
+    @MainActor private static var mergeCache: [String: WorktreeMergeStatus] = [:]
+
+    /// Compares the worktree with the repo's default branch, locally and as last fetched (`origin/<name>`).
+    /// Nothing is fetched, so a pull request merged on GitHub shows once main has been pulled or fetched.
+    @MainActor
+    static func mergeStatus(of worktree: String, branch: String?, repo: String) async -> WorktreeMergeStatus {
+        guard let base = await defaultBranch(repo: repo) else { return .unknown }
+        var refs: [(name: String, sha: String)] = []
+        for name in [base, "origin/\(base)"] {
+            if case .success(let sha) = await git(["-C", repo, "rev-parse", "--verify", "--quiet", name + "^{commit}"]) {
+                refs.append((name, sha.trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
+        }
+        guard !refs.isEmpty, case .success(let headOut) = await git(["-C", worktree, "rev-parse", "HEAD"]) else { return .unknown }
+        let head = headOut.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = ([head] + refs.map(\.sha)).joined(separator: "|") + "|" + (branch ?? "")
+        if let cached = mergeCache[key] { return cached }
+
+        var status = WorktreeMergeStatus.unknown
+        var fewest: (count: Int, ref: String)?
+        for ref in refs {
+            guard case .success(let out) = await git(["-C", worktree, "rev-list", "--count", "\(ref.sha)..HEAD"]),
+                  let count = Int(out.trimmingCharacters(in: .whitespacesAndNewlines)) else { continue }
+            if fewest == nil || count < fewest!.count { fewest = (count, ref.name) }
+        }
+        if let fewest {
+            if fewest.count == 0 {
+                // Nothing ahead: merged if the branch ever had a commit (its reflog has more than "Created from").
+                status = await hadCommits(branch: branch, worktree: worktree) ? .merged(into: base) : .noCommits
+            } else {
+                status = .ahead(fewest.count, of: fewest.ref)
+                for ref in refs where await isSquashMerged(worktree: worktree, into: ref.sha) {
+                    status = .merged(into: base)
+                    break
+                }
+            }
+        }
+        mergeCache[key] = status
+        return status
+    }
+
+    /// `origin/HEAD`'s branch, else `main` or `master`, else the main checkout's current branch.
+    private static func defaultBranch(repo: String) async -> String? {
+        if case .success(let out) = await git(["-C", repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]) {
+            let name = out.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.hasPrefix("origin/") { return String(name.dropFirst("origin/".count)) }
+        }
+        for name in ["main", "master"] {
+            if case .success = await git(["-C", repo, "rev-parse", "--verify", "--quiet", "refs/heads/\(name)"]) { return name }
+        }
+        return GitBranchReader.currentBranch(at: repo)
+    }
+
+    private static func hadCommits(branch: String?, worktree: String) async -> Bool {
+        guard let branch,
+              case .success(let out) = await git(["-C", worktree, "reflog", "show", "--format=%H", "refs/heads/\(branch)"])
+        else { return false }
+        return out.split(whereSeparator: \.isNewline).count > 1
+    }
+
+    /// A squash merge leaves no shared commits, so squash the branch into one commit (its tree on top of the merge
+    /// base) and ask `git cherry` whether the base already has that change.
+    private static func isSquashMerged(worktree: String, into base: String) async -> Bool {
+        guard case .success(let mb) = await git(["-C", worktree, "merge-base", base, "HEAD"]),
+              case .success(let tree) = await git(["-C", worktree, "rev-parse", "HEAD^{tree}"]),
+              case .success(let squashed) = await git(["-C", worktree, "commit-tree",
+                                                       tree.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                       "-p", mb.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                       "-m", "agent-tiles squash check"]),
+              case .success(let cherry) = await git(["-C", worktree, "cherry", base,
+                                                     squashed.trimmingCharacters(in: .whitespacesAndNewlines)])
+        else { return false }
+        return cherry.hasPrefix("-")
+    }
+}
