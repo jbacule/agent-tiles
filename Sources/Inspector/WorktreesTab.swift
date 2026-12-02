@@ -23,7 +23,16 @@ final class WorktreeList {
 
     private(set) var worktrees: [WorktreeInfo] = []
     private(set) var loaded = false
+    /// Disk space each worktree takes (`du`), measured at most once a minute; missing while it's being measured.
+    private(set) var sizes: [String: Int64] = [:]
+    @ObservationIgnored private var sizedAt: [String: Date] = [:]
     @ObservationIgnored private var scanning = false
+    @ObservationIgnored private var sizing = false
+
+    /// The sum of every measured worktree, and whether some are still being measured.
+    var totalSize: (bytes: Int64, complete: Bool) {
+        (worktrees.reduce(0) { $0 + (sizes[$1.path] ?? 0) }, worktrees.allSatisfy { sizes[$0.path] != nil })
+    }
 
     func refresh(projectPaths: [String]) async {
         guard !scanning else { return }
@@ -41,6 +50,43 @@ final class WorktreeList {
         }
         loaded = true
         if fresh != worktrees { worktrees = fresh }
+        await measureSizes()
+    }
+
+    private func measureSizes() async {
+        guard !sizing else { return }
+        sizing = true
+        defer { sizing = false }
+        let live = Set(worktrees.map(\.path))
+        sizes = sizes.filter { live.contains($0.key) }
+        let due = worktrees.map(\.path).filter { Date().timeIntervalSince(sizedAt[$0] ?? .distantPast) >= 60 }
+        await withTaskGroup(of: (String, Int64?).self) { group in
+            for path in due {
+                group.addTask { (path, await Self.diskSize(path)) }
+            }
+            for await (path, size) in group {
+                sizedAt[path] = .now
+                if let size, sizes[path] != size { sizes[path] = size }
+            }
+        }
+    }
+
+    /// Space on disk, as `du -sk` counts it (build folders and node_modules included; hard links once).
+    nonisolated private static func diskSize(_ path: String) async -> Int64? {
+        await Task.detached(priority: .utility) {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/du")
+            process.arguments = ["-sk", path]
+            let out = Pipe()
+            process.standardOutput = out
+            process.standardError = FileHandle.nullDevice
+            do { try process.run() } catch { return nil }
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            // du exits 1 when it can't read some files but still prints a total.
+            let kb = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isWhitespace).first.flatMap { Int64($0) }
+            return kb.map { $0 * 1024 }
+        }.value
     }
 
     nonisolated private static func folders(in folder: String) -> [(String, Date)] {
@@ -72,7 +118,7 @@ struct WorktreesTab: View {
         let clean = cleanWorktrees
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text("\(model.worktrees.count) \(model.worktrees.count == 1 ? "worktree" : "worktrees") · all profiles")
+                Text("\(model.worktrees.count) \(model.worktrees.count == 1 ? "worktree" : "worktrees") · \(totalText)")
                     .font(Theme.monoSmall).foregroundStyle(Theme.muted)
                 Spacer()
                 Button("Remove Clean") { confirmingBulk = true }
@@ -92,12 +138,14 @@ struct WorktreesTab: View {
                             .padding(.horizontal, 4).padding(.top, 12)
                     }
                     ForEach(groups, id: \.0) { projectPath, items in
-                        GroupHeader(title: projectName(projectPath), count: items.count)
+                        GroupHeader(title: projectName(projectPath), count: items.count,
+                                    trailing: sizeText(items))
                         ForEach(items) { w in
                             WorktreeRow(worktree: w, project: project(projectPath), now: now,
                                         sessions: store.sessions.filter { $0.worktreePath == w.path }.count,
                                         terminals: store.terminals(inWorktree: w.path).count,
                                         profiles: profileNames(projectPath),
+                                        size: model.sizes[w.path],
                                         remove: { prepareRemoval(w) })
                                 .padding(.bottom, 6)
                         }
@@ -120,7 +168,7 @@ struct WorktreesTab: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text((clean.map(\.name).prefix(8).joined(separator: ", ") + (clean.count > 8 ? "…" : ""))
-                 + ". None has uncommitted changes or an open terminal. Their branches and commits are kept.")
+                 + ". Frees about \(sizeText(clean)). None has uncommitted changes or an open terminal. Their branches and commits are kept.")
         }
         .alert("Some worktrees weren’t removed",
                isPresented: Binding(get: { bulkErrors != nil }, set: { if !$0 { bulkErrors = nil } })) {
@@ -128,6 +176,17 @@ struct WorktreesTab: View {
         } message: {
             Text(bulkErrors ?? "")
         }
+    }
+
+    private var totalText: String {
+        let total = model.totalSize
+        if model.worktrees.isEmpty { return "all profiles" }
+        if total.bytes == 0, !total.complete { return "measuring…" }
+        return FilesTab.bytes(total.bytes) + (total.complete ? "" : "…")
+    }
+
+    private func sizeText(_ worktrees: [WorktreeInfo]) -> String {
+        FilesTab.bytes(worktrees.reduce(0) { $0 + (model.sizes[$1.path] ?? 0) })
     }
 
     private var cleanWorktrees: [WorktreeInfo] {
@@ -179,6 +238,7 @@ private struct WorktreeRow: View {
     let sessions: Int
     let terminals: Int
     let profiles: String
+    let size: Int64?
     let remove: () -> Void
     @State private var hovering = false
 
@@ -226,6 +286,7 @@ private struct WorktreeRow: View {
 
     private var meta: String {
         var parts: [String] = []
+        parts.append(size.map(FilesTab.bytes) ?? "measuring…")
         if let branch = worktree.branch { parts.append(branch) }
         if worktree.hasChanges { parts.append("uncommitted") }
         if terminals > 0 { parts.append("\(terminals) open") }

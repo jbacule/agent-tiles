@@ -247,6 +247,8 @@ struct GroupHeader: View {
     /// Optional trailing text button, e.g. "Clear" on Done.
     var action: (String, () -> Void)?
     var actionHelp = "Move every done agent to Waiting"
+    /// Optional faint text on the right, e.g. a project's total size.
+    var trailing: String?
     @State private var hovering = false
 
     var body: some View {
@@ -254,6 +256,7 @@ struct GroupHeader: View {
             Text(title.uppercased())
             Text("\(count)").monospacedDigit()
             Spacer()
+            if let trailing { Text(trailing).tracking(0).monospacedDigit() }
             if let action {
                 Button(action: action.1) {
                     Text(action.0).tracking(0)
