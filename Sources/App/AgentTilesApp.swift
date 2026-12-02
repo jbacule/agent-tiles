@@ -73,6 +73,11 @@ final class WindowContext {
         didSet { UserDefaults.standard.set(inspectorShowsAllProfiles, forKey: "window.inspectorAllProfiles") }
     }
 
+    /// Agents panel tab: Agents, Files or Worktrees.
+    var inspectorTab = UserDefaults.standard.string(forKey: "window.inspectorTab").flatMap(InspectorTab.init) ?? .agents {
+        didSet { UserDefaults.standard.set(inspectorTab.rawValue, forKey: "window.inspectorTab") }
+    }
+
     init(profileID: UUID) { self.profileID = profileID }
 }
 

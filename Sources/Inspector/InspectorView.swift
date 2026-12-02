@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// Right-hand agents panel: scope, tally, and agent cards grouped by state.
+/// Right-hand panel: agents (scope, tally, cards grouped by state), files agents left behind, and worktrees.
 struct InspectorView: View {
     @Environment(AppStore.self) private var store
     @Environment(WindowContext.self) private var context
@@ -22,8 +22,23 @@ struct InspectorView: View {
             .filter { !$0.1.isEmpty }
         VStack(alignment: .leading, spacing: 0) {
             header
-            ScopeControl(showsAll: Binding(get: { context.inspectorShowsAllProfiles },
-                                           set: { context.inspectorShowsAllProfiles = $0 }))
+            switch context.inspectorTab {
+            case .agents: agentsTab(list: list, groups: groups, focusedID: focusedID)
+            case .files: FilesTab()
+            case .worktrees: WorktreesTab()
+            }
+        }
+        .background(Theme.panel)
+    }
+
+    @ViewBuilder
+    private func agentsTab(list: [TerminalSession], groups: [(InspectorGroup, [TerminalSession])],
+                           focusedID: UUID?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            InspectorSegments(options: [(false, "This Profile"), (true, "All Profiles")],
+                              selection: Binding(get: { context.inspectorShowsAllProfiles },
+                                                 set: { context.inspectorShowsAllProfiles = $0 }))
+                .accessibilityLabel("Agent scope")
             TallyView(agents: list, filter: $filter)
             Rectangle().fill(Theme.line).frame(height: 1)
             ScrollView {
@@ -47,7 +62,6 @@ struct InspectorView: View {
                 .padding(.horizontal, 8).padding(.bottom, 12)
             }
         }
-        .background(Theme.panel)
     }
 
     private var emptyMessage: String {
@@ -59,9 +73,10 @@ struct InspectorView: View {
     }
 
     private var header: some View {
-        HStack {
-            Text("AGENTS")
-                .font(Theme.sectionLabel).tracking(0.8).foregroundStyle(Theme.faint)
+        HStack(spacing: 14) {
+            ForEach(InspectorTab.allCases, id: \.self) { tab in
+                InspectorTabButton(tab: tab, selected: context.inspectorTab == tab) { context.inspectorTab = tab }
+            }
             Spacer()
         }
         .padding(.horizontal, 14)
@@ -107,19 +122,57 @@ private enum InspectorGroup: CaseIterable {
 
 // MARK: - Pieces
 
-private struct ScopeControl: View {
-    @Binding var showsAll: Bool
+/// Tabs of the agents panel, shown in its top band. Files and Worktrees always cover every profile.
+enum InspectorTab: String, CaseIterable {
+    case agents, files, worktrees
+
+    var title: String {
+        switch self {
+        case .agents: "Agents"
+        case .files: "Files"
+        case .worktrees: "Worktrees"
+        }
+    }
+}
+
+private struct InspectorTabButton: View {
+    let tab: InspectorTab
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(tab.title.uppercased())
+                .font(Theme.sectionLabel).tracking(0.8)
+                .foregroundStyle(selected ? Theme.fg : (hovering ? Theme.muted : Theme.faint))
+                .padding(.vertical, 4)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(selected ? Theme.accent : .clear).frame(height: 1.5).offset(y: 3)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Two or three equal segments under the panel's top band (scope on Agents, Images / All Files on Files).
+struct InspectorSegments<Value: Hashable>: View {
+    let options: [(Value, String)]
+    @Binding var selection: Value
 
     var body: some View {
         HStack(spacing: 2) {
-            segment("This profile", selected: !showsAll) { showsAll = false }
-            segment("All profiles", selected: showsAll) { showsAll = true }
+            ForEach(options, id: \.0) { value, title in
+                segment(title, selected: selection == value) { selection = value }
+            }
         }
         .padding(2)
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
         .padding(.horizontal, 10).padding(.bottom, 8)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Agent scope")
     }
 
     private func segment(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -188,11 +241,12 @@ private struct TallyTile: View {
     }
 }
 
-private struct GroupHeader: View {
+struct GroupHeader: View {
     var title: String
     var count: Int
     /// Optional trailing text button, e.g. "Clear" on Done.
     var action: (String, () -> Void)?
+    var actionHelp = "Move every done agent to Waiting"
     @State private var hovering = false
 
     var body: some View {
@@ -207,7 +261,7 @@ private struct GroupHeader: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { hovering = $0 }
-                .help("Move every done agent to Waiting")
+                .help(actionHelp)
             }
         }
         .font(.system(size: 11)).tracking(0.77).foregroundStyle(Theme.faint)

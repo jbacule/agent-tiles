@@ -1,0 +1,237 @@
+import SwiftUI
+import AppKit
+import Observation
+
+/// A worktree under a project's `.claude/worktrees/`, as the Worktrees tab lists it.
+struct WorktreeInfo: Identifiable, Hashable {
+    var id: String { path }
+    let path: String
+    let projectPath: String
+    let branch: String?
+    /// Uncommitted or untracked files (a failing `git status` counts as changes).
+    let hasChanges: Bool
+    let modified: Date
+
+    var name: String { URL(fileURLWithPath: path).lastPathComponent }
+}
+
+/// Every project's worktrees, rescanned while the tab is open and after each removal.
+@MainActor
+@Observable
+final class WorktreeList {
+    static let shared = WorktreeList()
+
+    private(set) var worktrees: [WorktreeInfo] = []
+    private(set) var loaded = false
+    @ObservationIgnored private var scanning = false
+
+    func refresh(projectPaths: [String]) async {
+        guard !scanning else { return }
+        scanning = true
+        defer { scanning = false }
+        var fresh: [WorktreeInfo] = []
+        for projectPath in Set(projectPaths).sorted() {
+            let folder = (projectPath as NSString).appendingPathComponent(".claude/worktrees")
+            let found = await Task.detached(priority: .utility) { Self.folders(in: folder) }.value
+            for (path, modified) in found {
+                let dirty = await GitWorktree.hasChanges(at: path)
+                fresh.append(WorktreeInfo(path: path, projectPath: projectPath, branch: GitBranchReader.currentBranch(at: path),
+                                          hasChanges: dirty, modified: modified))
+            }
+        }
+        loaded = true
+        if fresh != worktrees { worktrees = fresh }
+    }
+
+    nonisolated private static func folders(in folder: String) -> [(String, Date)] {
+        let url = URL(fileURLWithPath: folder, isDirectory: true)
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .contentModificationDateKey]
+        let items = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(keys),
+                                                                  options: [.skipsHiddenFiles])) ?? []
+        return items.compactMap { item in
+            guard let values = try? item.resourceValues(forKeys: keys), values.isDirectory == true else { return nil }
+            return (item.path, values.contentModificationDate ?? .distantPast)
+        }
+        .sorted { $0.1 > $1.1 }
+    }
+}
+
+/// Agents panel → Worktrees: every worktree of every profile's projects, with a way to remove them.
+struct WorktreesTab: View {
+    @Environment(AppStore.self) private var store
+    @State private var removal: WorktreeRemoval?
+    @State private var confirmingBulk = false
+    @State private var bulkErrors: String?
+    @State private var now = Date()
+    private let model = WorktreeList.shared
+
+    var body: some View {
+        let groups = Dictionary(grouping: model.worktrees, by: \.projectPath)
+            .map { ($0.key, $0.value) }
+            .sorted { projectName($0.0).localizedCaseInsensitiveCompare(projectName($1.0)) == .orderedAscending }
+        let clean = cleanWorktrees
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text("\(model.worktrees.count) \(model.worktrees.count == 1 ? "worktree" : "worktrees") · all profiles")
+                    .font(Theme.monoSmall).foregroundStyle(Theme.muted)
+                Spacer()
+                Button("Remove Clean") { confirmingBulk = true }
+                    .buttonStyle(TileButtonStyle())
+                    .disabled(clean.isEmpty)
+                    .opacity(clean.isEmpty ? 0.5 : 1)
+                    .help(clean.isEmpty ? "No worktree is free of changes and open terminals"
+                                        : "Remove worktrees with no uncommitted changes and no open terminals")
+            }
+            .padding(.horizontal, 12).padding(.bottom, 10)
+            Rectangle().fill(Theme.line).frame(height: 1)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if groups.isEmpty, model.loaded {
+                        Text("No worktrees. Sessions started with `claude --worktree` show up here.")
+                            .font(.system(size: 12)).foregroundStyle(Theme.faint)
+                            .padding(.horizontal, 4).padding(.top, 12)
+                    }
+                    ForEach(groups, id: \.0) { projectPath, items in
+                        GroupHeader(title: projectName(projectPath), count: items.count)
+                        ForEach(items) { w in
+                            WorktreeRow(worktree: w, project: project(projectPath), now: now,
+                                        sessions: store.sessions.filter { $0.worktreePath == w.path }.count,
+                                        terminals: store.terminals(inWorktree: w.path).count,
+                                        profiles: profileNames(projectPath),
+                                        remove: { prepareRemoval(w) })
+                                .padding(.bottom, 6)
+                        }
+                    }
+                }
+                .padding(.horizontal, 8).padding(.bottom, 12)
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                now = .now
+                await refresh()
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
+        .worktreeRemovalDialog($removal) { Task { await refresh() } }
+        .confirmationDialog("Remove \(clean.count) clean \(clean.count == 1 ? "worktree" : "worktrees")?",
+                            isPresented: $confirmingBulk) {
+            Button("Remove \(clean.count == 1 ? "Worktree" : "Worktrees")", role: .destructive) { removeAll(clean) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text((clean.map(\.name).prefix(8).joined(separator: ", ") + (clean.count > 8 ? "…" : ""))
+                 + ". None has uncommitted changes or an open terminal. Their branches and commits are kept.")
+        }
+        .alert("Some worktrees weren’t removed",
+               isPresented: Binding(get: { bulkErrors != nil }, set: { if !$0 { bulkErrors = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(bulkErrors ?? "")
+        }
+    }
+
+    private var cleanWorktrees: [WorktreeInfo] {
+        model.worktrees.filter { !$0.hasChanges && store.terminals(inWorktree: $0.path).isEmpty && project($0.projectPath) != nil }
+    }
+
+    private func refresh() async {
+        await model.refresh(projectPaths: store.projects.map(\.path))
+    }
+
+    private func project(_ path: String) -> Project? { store.projects.first { $0.path == path } }
+
+    private func projectName(_ path: String) -> String { URL(fileURLWithPath: path).lastPathComponent }
+
+    /// Profiles that have the project in their sidebar.
+    private func profileNames(_ path: String) -> String {
+        let ids = store.projects.filter { $0.path == path }.map(\.profileID)
+        return store.profiles.filter { ids.contains($0.id) }.map(\.name).joined(separator: ", ")
+    }
+
+    private func prepareRemoval(_ w: WorktreeInfo) {
+        guard let project = project(w.projectPath) else { return }
+        Task { removal = await store.prepareWorktreeRemoval(w.path, projectID: project.id) }
+    }
+
+    /// Removes each one after checking again that it is still clean.
+    private func removeAll(_ worktrees: [WorktreeInfo]) {
+        Task {
+            var errors: [String] = []
+            for w in worktrees {
+                guard let project = project(w.projectPath) else { continue }
+                let r = await store.prepareWorktreeRemoval(w.path, projectID: project.id)
+                guard !r.hasChanges, r.openTerminals == 0 else {
+                    errors.append("\(w.name): changed since the list was made.")
+                    continue
+                }
+                if case .failure(let f) = await store.removeWorktree(r) { errors.append("\(w.name): \(f.message)") }
+            }
+            await refresh()
+            if !errors.isEmpty { bulkErrors = errors.joined(separator: "\n") }
+        }
+    }
+}
+
+private struct WorktreeRow: View {
+    let worktree: WorktreeInfo
+    let project: Project?
+    let now: Date
+    let sessions: Int
+    let terminals: Int
+    let profiles: String
+    let remove: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                BranchGlyph(size: 11)
+                Text(worktree.name)
+                    .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.fg)
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                if let project {
+                    WorktreeDiffBadge(worktree: worktree.path, project: project, now: now)
+                }
+                SidebarIconButton(systemImage: "folder", help: "Show in Finder", size: 20) {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: worktree.path)])
+                }
+                SidebarIconButton(systemImage: "trash", help: "Remove Worktree…", size: 20, action: remove)
+                    .disabled(project == nil)
+            }
+            Text(meta)
+                .font(Theme.monoSmall).foregroundStyle(Theme.faint)
+                .lineLimit(1).truncationMode(.tail)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(hovering ? Theme.raise : Theme.pane))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .help(worktree.path)
+        .themedContextMenu {
+            [
+                .button("Show in Finder", icon: "folder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: worktree.path)])
+                },
+                .button("Copy Path", icon: "doc.on.doc") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(worktree.path, forType: .string)
+                },
+                .divider,
+                .button("Remove Worktree…", icon: "trash", destructive: true, disabled: project == nil, action: remove),
+            ]
+        }
+    }
+
+    private var meta: String {
+        var parts: [String] = []
+        if let branch = worktree.branch { parts.append(branch) }
+        if worktree.hasChanges { parts.append("uncommitted") }
+        if terminals > 0 { parts.append("\(terminals) open") }
+        parts.append("\(sessions) \(sessions == 1 ? "session" : "sessions")")
+        parts.append(RelativeTime.short(worktree.modified, now: now))
+        if !profiles.isEmpty { parts.append(profiles) }
+        return parts.joined(separator: " · ")
+    }
+}
