@@ -181,7 +181,8 @@ struct PaneChatView: View {
     private var workingRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             StateDot(state: .working, size: 7)
-            Text(terminal.lastActivity.isEmpty ? "Working…" : terminal.lastActivity)
+            // "> …" is the terminal echoing a message you sent, not what Claude is doing.
+            Text(terminal.lastActivity.isEmpty || terminal.lastActivity.hasPrefix(">") ? "Working…" : terminal.lastActivity)
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.working)
                 .lineLimit(2)
@@ -362,9 +363,17 @@ struct PaneChatView: View {
                             .font(.system(size: 10.5)).foregroundStyle(Theme.faint)
                     }
                     Spacer(minLength: 6)
-                    Button("Send Now") { PromptQueue.shared.sendNow(index, of: terminal.id) }
-                        .buttonStyle(CenterButtonStyle())
-                        .help("Send it now: Claude reads it at its next step")
+                    Button { PromptQueue.shared.sendNow(index, of: terminal.id) } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(Theme.accentInk)
+                            .frame(width: 24, height: 24)
+                            .background(Circle().fill(Theme.accent))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Send now: Claude reads it at its next step")
+                    .accessibilityLabel("Send Now")
                     Button { PromptQueue.shared.remove(index, of: terminal.id) } label: { Image(systemName: "xmark") }
                         .buttonStyle(IconButtonStyle(size: 24))
                         .help("Don't send")

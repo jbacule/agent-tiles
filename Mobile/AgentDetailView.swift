@@ -435,8 +435,15 @@ struct AgentDetailView: View {
                         Text("Sends when Claude finishes this turn").font(.system(size: 11.5)).foregroundStyle(Theme.faint)
                     }
                     Spacer(minLength: 4)
-                    Button("Send Now") { run(.sendWaitingNow(agentID: agent.id, index: index)) }
-                        .buttonStyle(TileButtonStyle(compact: true))
+                    Button { run(.sendWaitingNow(agentID: agent.id, index: index)) } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.accentInk)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(Theme.accent))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Send Now")
                     Button { run(.dropWaiting(agentID: agent.id, index: index)) } label: {
                         Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted)
                             .frame(width: 30, height: 30)
