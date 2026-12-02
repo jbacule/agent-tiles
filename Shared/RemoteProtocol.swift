@@ -32,6 +32,20 @@ struct RemoteSnapshot: Codable, Equatable, Sendable {
     /// The Mac's addresses now (Wi-Fi, then Tailscale). The phone saves them into its pairing, so a new Wi-Fi or
     /// a Tailscale address set up after pairing works without scanning the code again.
     var addresses: [String]?
+    /// Which view an agent opens in on the phone (Settings → Mobile on the Mac). Nil from older Macs.
+    var defaultAgentView: AgentViewMode?
+}
+
+/// How an agent is shown: its terminal, or its conversation as a chat.
+enum AgentViewMode: String, Codable, Sendable, CaseIterable {
+    case terminal, chat
+
+    var title: String {
+        switch self {
+        case .terminal: "Terminal"
+        case .chat: "Chat"
+        }
+    }
 }
 
 struct RemoteProfile: Codable, Equatable, Identifiable, Sendable {

@@ -108,10 +108,16 @@ struct PaneChatView: View {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     if let entries {
                         if entries.isEmpty {
-                            Text(terminal.claudeSessionID == nil ? "No conversation yet. Send Claude a message."
-                                 : "No messages yet.")
-                                .font(.system(size: 12.5)).foregroundStyle(Theme.faint)
-                                .frame(maxWidth: .infinity).padding(.top, 40)
+                            VStack(spacing: 10) {
+                                Text("No messages yet.")
+                                    .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                                Text("Claude's startup screens, like trusting a folder or signing in, show in the terminal.")
+                                    .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+                                    .multilineTextAlignment(.center)
+                                Button("Show Terminal") { store.toggleChat(terminal.id) }
+                                    .buttonStyle(CenterButtonStyle())
+                            }
+                            .frame(maxWidth: .infinity).padding(.top, 40)
                         }
                         let results = Dictionary(entries.compactMap { e in e.parentID.map { ($0, e) } },
                                                  uniquingKeysWith: { _, last in last })

@@ -17,12 +17,19 @@ struct AgentDetailView: View {
     @State private var error: String?
     @State private var confirmStop = false
     @FocusState private var promptFocused: Bool
-    @AppStorage("agent.mode") private var mode = Mode.terminal
+    /// The view in use. It opens in the Mac's default for the phone (Settings → Mobile), or with a Mac that doesn't
+    /// send one, the view used last.
+    @State private var mode = Mode.terminal
+    @AppStorage("agent.mode") private var lastMode = Mode.terminal
     @State private var openedSubagent: SubagentRef?
 
     enum Mode: String, CaseIterable {
         case terminal = "Terminal"
         case chat = "Chat"
+
+        init(_ view: AgentViewMode) {
+            self = view == .chat ? .chat : .terminal
+        }
     }
 
     var body: some View {
@@ -55,7 +62,9 @@ struct AgentDetailView: View {
             .presentationBackground { Theme.panel }
         }
         .onAppear {
-            follow(mode)
+            let start = client.snapshot?.defaultAgentView.map(Mode.init) ?? lastMode
+            // A change of mode starts following through onChange.
+            if start != mode { mode = start } else { follow(mode) }
             #if DEBUG
             // Simulator testing: `SIMCTL_CHILD_AGENT_TILES_SUBAGENT=1` opens the first subagent once it has loaded.
             if ProcessInfo.processInfo.environment["AGENT_TILES_SUBAGENT"] != nil {
@@ -77,7 +86,10 @@ struct AgentDetailView: View {
             }
             #endif
         }
-        .onChange(of: mode) { _, new in follow(new) }
+        .onChange(of: mode) { _, new in
+            follow(new)
+            lastMode = new
+        }
         .onDisappear {
             client.watch(nil)
             client.mirror(nil)

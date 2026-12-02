@@ -191,6 +191,7 @@ final class AppStore {
     }
 
     private func launch(_ t: TerminalSession, mode: OpenMode?, tabTitle: String) {
+        if t.isAgent { t.showsChat = AgentViewSettings.mac == .chat }
         terminals[t.id] = t
         backend?.start(t)
         if let mode { place(t.id, mode: mode, title: tabTitle) }

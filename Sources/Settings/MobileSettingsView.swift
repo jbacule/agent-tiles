@@ -9,6 +9,7 @@ struct MobileSettingsView: View {
     @State private var copied = false
     @State private var confirmReset = false
     @State private var confirmForget: String?
+    @State private var phoneView = AgentViewSettings.phone.rawValue
 
     var body: some View {
         @Bindable var server = server
@@ -30,6 +31,19 @@ struct MobileSettingsView: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
 
                 if server.isEnabled {
+                    SectionLabel(title: "Phone App")
+                        .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 4)
+                    SettingsPickerRow(
+                        title: "Default View for Agents",
+                        detail: "What an agent opens in on your phone: its live terminal, or its conversation as a "
+                            + "chat. You can still switch while it's open.",
+                        selection: phoneView, options: AgentViewSettings.options) { value in
+                        phoneView = value
+                        AgentViewSettings.phone = AgentViewMode(rawValue: value) ?? .terminal
+                    }
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.pane))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
+
                     SectionLabel(title: "Devices")
                         .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 4)
                     devices

@@ -566,7 +566,8 @@ final class RemoteServer {
                                activity: Self.activity(t))
         }
         return RemoteSnapshot(macName: Host.current().localizedName ?? "Mac", profiles: profiles,
-                              projects: projects, agents: agents, addresses: currentAddresses())
+                              projects: projects, agents: agents, addresses: currentAddresses(),
+                              defaultAgentView: AgentViewSettings.phone)
     }
 
     /// The working agent's last output line, minus the echo of a prompt it was just sent ("> …").

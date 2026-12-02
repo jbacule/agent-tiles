@@ -8,6 +8,7 @@ struct GeneralSettingsView: View {
     @State private var copied = false
     @State private var brainEnabled = SessionBrain.isEnabled
     @State private var brainStatus = GeneralSettingsView.brainStatusText()
+    @State private var agentView = AgentViewSettings.mac.rawValue
 
     var body: some View {
         ScrollView {
@@ -22,6 +23,19 @@ struct GeneralSettingsView: View {
                     dot: nil, isOn: $restoreWindows)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Theme.pane))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
+
+                SectionLabel(title: "Agents")
+                    .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 4)
+                SettingsPickerRow(
+                    title: "Default View for Agents",
+                    detail: "What a new Claude pane shows: its terminal, or its conversation as a chat with pictures. "
+                        + "Switch any pane with the toggle in its header.",
+                    selection: agentView, options: AgentViewSettings.options) { value in
+                    agentView = value
+                    AgentViewSettings.mac = AgentViewMode(rawValue: value) ?? .terminal
+                }
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.pane))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
 
                 SectionLabel(title: "Control via MCP")
                     .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 4)
