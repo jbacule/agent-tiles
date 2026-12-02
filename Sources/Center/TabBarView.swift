@@ -32,22 +32,22 @@ struct TabBarView: View {
                     .buttonStyle(NewTabButtonStyle())
                     .disabled(!canCreate)
                     .help("New terminal tab" + ShortcutStore.shared.hint(.newTerminalTab))
-                    // Empty space after the tabs: the only part of the tab bar that drags the window,
-                    // and the drop target for "past the last tab".
-                    Color.clear
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .gesture(WindowDragGesture())
-                        .overlay(alignment: .leading) {
-                            Theme.accent.frame(width: 2).opacity(endTargeted ? 1 : 0).allowsHitTesting(false)
-                        }
-                        .onDrop(of: [WorkspaceDrag.type],
-                                delegate: TabBarEndDropDelegate(store: store, profileID: profileID,
-                                                                isTargeted: $endTargeted))
+                    .overlay(alignment: .trailing) {
+                        Theme.accent.frame(width: 2).opacity(endTargeted ? 1 : 0).allowsHitTesting(false)
+                    }
                 }
                 .frame(height: WindowChrome.topBarHeight)
-                // Fill the visible width so the empty space reaches the split buttons.
+                // Fill the visible width so the empty space reaches the split buttons. (A flexible view in
+                // the row can't do this: the scroll view proposes no width, so it stays at its ideal size.)
                 .frame(minWidth: scrollWidth, alignment: .leading)
+                // The empty space after the tabs drags the window, and anywhere in the bar that isn't a tab
+                // takes a drop "past the last tab": a pane dropped there opens in its own tab.
+                .background {
+                    Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture())
+                }
+                .contentShape(Rectangle())
+                .onDrop(of: [WorkspaceDrag.type],
+                        delegate: TabBarEndDropDelegate(store: store, profileID: profileID, isTargeted: $endTargeted))
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { scrollWidth = $0 }
 
