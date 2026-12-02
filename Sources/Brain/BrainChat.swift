@@ -587,6 +587,7 @@ final class BrainChat {
         case "clean_up_agent_files":
             return (input?["dry_run"] as? Bool) == true ? "Checked what Clean Up would take" : "Cleaned up agents' files"
         case "list_worktrees": return "Checked worktrees"
+        case "cleanup_recommendations": return "Analyzed disk space and what's safe to delete"
         case "remove_worktree": return "Removed a worktree"
         case "remove_worktrees":
             return (input?["dry_run"] as? Bool) == true ? "Checked which worktrees would be removed" : "Removed worktrees"

@@ -20,7 +20,8 @@ enum ControlTools {
     account. Call list_agents to see what needs attention, list_projects to find where to start work, and \
     list_sessions or search_sessions to find past work to resume. New sessions and prompts run on the account of \
     the project's profile. Confirm with the user before answering a permission prompt or stopping a session. For past work, session_overview lists projects per account and search_sessions returns short \
-    digests of past sessions (title, first ask, files, commits, last reply).
+    digests of past sessions (title, first ask, files, commits, last reply). \
+    For disk space or cleanup, start with cleanup_recommendations, and confirm before trashing or removing anything.
     """
 
     // MARK: Definitions

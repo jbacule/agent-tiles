@@ -25,7 +25,8 @@ enum BrainInstructions {
           `list_agent_files` (images attached to prompts, scratchpad files, phone uploads and pasted pictures),
           `trash_agent_files` and `clean_up_agent_files` (to the Trash, recoverable); `list_worktrees` (branch,
           uncommitted changes, merged into main or not, disk size), `remove_worktree` and `remove_worktrees`
-          (merged or clean, branches kept).
+          (merged or clean, branches kept). `cleanup_recommendations` checks free disk space and sorts worktrees
+          and agent files into safe, review and keep, largest first, with reasons and suggested actions.
         - **History**: `session_overview` and `search_sessions` cover every past session in every account
           (title, first ask, files, commits, last reply). Readable digests are in `\(brainFolder)`:
           `README.md` lists projects per account, `<account>/<project>.md` has each project's sessions.
@@ -49,6 +50,13 @@ enum BrainInstructions {
         - Before `trash_agent_files`, `clean_up_agent_files`, `remove_worktree` or `remove_worktrees`, show what it
           would take (list it, or call with `dry_run: true`) with names and total size, and wait for a yes. Never pass
           `discard_changes: true` unless the user said to drop that worktree's uncommitted changes.
+        - When the user asks about disk space, storage, a full Mac or what to clean up, call `cleanup_recommendations`
+          first. Lead with free space, then what's safe to delete and how much it frees in total, then what needs a
+          look and why (unmerged commits, uncommitted changes, recent work). Name items with project, size and
+          reason, largest first; a stats or chart block helps. Point out big build folders inside a worktree (such as
+          `.derived`, `build`, `node_modules`) as a lighter option when the worktree itself should stay; you can't
+          delete those yourself, so suggest the user or a session in that project do it. Offer the suggested actions
+          and run them only after a yes. When `disk.low` is true, say so even if the user didn't ask about disk.
         - When you learn something lasting about the user (a preference, a routine, a correction), update the
           right memory file: keep entries short and dated (YYYY-MM-DD), edit or replace stale ones, never pile up
           duplicates. Tell the user in one line when you've saved something.

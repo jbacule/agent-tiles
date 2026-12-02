@@ -7,6 +7,7 @@ import Foundation
 extension ControlTools {
     static var panelDefinitions: [[String: Any]] {
         [
+            cleanupDefinition,
             tool("clear_done_agents",
                  "Mark every done agent as seen, moving it to idle (the panel's Clear on Done).",
                  ["profile_id": string("Only this profile's agents.")]),
@@ -59,6 +60,7 @@ extension ControlTools {
         case "trash_agent_files": return await trashAgentFiles(args, store)
         case "clean_up_agent_files": return await cleanUpAgentFiles(args, store)
         case "list_worktrees": return await listWorktrees(args, store)
+        case "cleanup_recommendations": return await cleanupRecommendations(store)
         case "remove_worktree": return await removeWorktree(args, store)
         case "remove_worktrees": return await removeWorktrees(args, store)
         default: return call(name, args, store: store)
