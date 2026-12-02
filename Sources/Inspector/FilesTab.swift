@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// Agents panel → Files: images attached to prompts, what Claude left in its scratchpads, and files sent from
-/// the phone, for every profile, grouped by project. Everything goes to the Trash, so cleanup can be undone.
+/// the phone or pasted into a pane chat, for every profile, grouped by project. Everything goes to the Trash, so cleanup can be undone.
 struct FilesTab: View {
     @Environment(AppStore.self) private var store
     @AppStorage("inspector.filesShowAll") private var showAll = false
@@ -101,7 +101,7 @@ struct FilesTab: View {
 
     /// The project a session folder belongs to (worktrees count as their project), or the folder's own path.
     private func groupTitle(_ folder: AgentFileFolder) -> String {
-        guard let encoded = folder.projectFolder else { return "From Phone" }
+        guard let encoded = folder.projectFolder else { return "Attachments" }
         if let project = store.projects.first(where: {
             encoded == Project.encodedClaudePath($0.path) || encoded.hasPrefix($0.worktreeTranscriptPrefix)
         }) {

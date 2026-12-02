@@ -34,7 +34,7 @@ struct AgentFileFolder: Identifiable, Hashable {
 enum AgentFileScanner {
     /// Where Claude Code keeps each session's attached images (`images/`) and scratchpad.
     static var claudeTempRoot: URL { URL(fileURLWithPath: "/private/tmp/claude-\(getuid())", isDirectory: true) }
-    /// Where files sent from the phone are saved (see `RemoteImages.saveUploads`).
+    /// Where files sent from the phone and pictures pasted into a pane chat are saved (`RemoteImages.saveUploads`).
     static var uploadsRoot: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("Agent Tiles Uploads", isDirectory: true)
     }
