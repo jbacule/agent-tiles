@@ -1,0 +1,180 @@
+import AppKit
+import Foundation
+
+/// The conversation a pane's Chat view shows, read from the agent's Claude transcript (`ConversationTail`, the same
+/// reader the iPhone app uses). The terminal stays the one Claude: messages typed here are pasted into it.
+///
+/// One model per terminal, kept while its chat is on screen and for a minute after, so flipping between Terminal
+/// and Chat is instant. Reading and picture decoding run on a background queue, every half second while shown.
+@MainActor
+@Observable
+final class PaneChatModel {
+    let terminalID: UUID
+    /// nil until the first read finishes.
+    private(set) var entries: [RemoteEntry]?
+    /// Decoded pictures by entry id (the entries themselves keep none).
+    private(set) var images: [String: [NSImage]] = [:]
+    /// What's typed in the message box, and files to send with it. Kept while the pane flips to Terminal and back.
+    var draft = ""
+    var attachments: [URL] = []
+
+    @ObservationIgnored private var viewers = 0
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var releaseWork: DispatchWorkItem?
+    @ObservationIgnored private var reading = false
+    @ObservationIgnored private let reader = Reader()
+
+    private static var models: [UUID: PaneChatModel] = [:]
+
+    static func model(for terminalID: UUID) -> PaneChatModel {
+        if let m = models[terminalID] { return m }
+        let m = PaneChatModel(terminalID: terminalID)
+        models[terminalID] = m
+        return m
+    }
+
+    private init(terminalID: UUID) {
+        self.terminalID = terminalID
+    }
+
+    // MARK: Showing
+
+    func appear(store: AppStore) {
+        if Self.models[terminalID] == nil { Self.models[terminalID] = self }
+        viewers += 1
+        releaseWork?.cancel()
+        releaseWork = nil
+        guard timer == nil else { return }
+        poll(store)
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self, weak store] _ in
+            MainActor.assumeIsolated {
+                guard let self, let store else { return }
+                self.poll(store)
+            }
+        }
+    }
+
+    func disappear() {
+        viewers = max(0, viewers - 1)
+        guard viewers == 0 else { return }
+        timer?.invalidate()
+        timer = nil
+        // Let go of the conversation (and its pictures) when the chat stays hidden.
+        let work = DispatchWorkItem { [terminalID] in
+            MainActor.assumeIsolated {
+                guard let m = Self.models[terminalID], m.viewers == 0 else { return }
+                Self.models[terminalID] = nil
+            }
+        }
+        releaseWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: work)
+    }
+
+    private func poll(_ store: AppStore) {
+        guard !reading, let t = store.terminals[terminalID] else { return }
+        let sessionID = t.claudeSessionID
+        let directory = store.project(t.projectID).map { store.claudeDirectory(forProject: $0) }
+        reading = true
+        reader.queue.async { [reader] in
+            let result = reader.poll(sessionID: sessionID, directory: directory)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self.apply(result) }
+            }
+        }
+    }
+
+    private func apply(_ result: Reader.Result) {
+        reading = false
+        switch result {
+        case .missing:
+            if entries == nil { entries = [] }
+            if entries?.isEmpty == false {
+                entries = []
+                images = [:]
+            }
+        case .unchanged:
+            if entries == nil { entries = [] }
+        case .entries(let new, let pictures, let reset):
+            var list = reset ? [] : (entries ?? [])
+            ConversationTail.merge(new, into: &list)
+            if reset { images = [:] }
+            images.merge(pictures) { _, new in new }
+            if !reset, !images.isEmpty {
+                let ids = Set(list.map(\.id))
+                images = images.filter { ids.contains($0.key) }
+            }
+            entries = list
+        }
+    }
+
+    // MARK: Sending
+
+    /// Why the message box can't send right now, or nil.
+    func blockedReason(_ t: TerminalSession?) -> String? {
+        guard let t, t.isAgent else { return "This terminal isn't running Claude." }
+        if t.state == .needsYou { return "Answer Claude's request first." }
+        return nil
+    }
+
+    /// Types the files' paths (as a drop on the terminal would), then the text, then Return, into the terminal.
+    /// While Claude works, Claude Code queues the message for after the current turn.
+    func send(store: AppStore) {
+        guard let t = store.terminals[terminalID], blockedReason(t) == nil,
+              let backend = TerminalLayer.backend else { return }
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\r", with: "")
+        let files = attachments
+        guard !text.isEmpty || !files.isEmpty else { return }
+        draft = ""
+        attachments = []
+        let id = terminalID
+        func typeText() {
+            if !text.isEmpty { backend.paste(text, to: id) }
+            // Return on its own: Return inside the same burst is taken as a new line.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { backend.send("\r", to: id) }
+        }
+        if files.isEmpty {
+            typeText()
+        } else {
+            backend.paste(files.map { TerminalFileDrop.escape($0.path) }.joined(separator: " ") + " ", to: id)
+            // Claude turns each image path into an attachment as it arrives; give it a moment.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { typeText() }
+        }
+    }
+
+    /// Esc: stops Claude's current turn.
+    func interrupt() {
+        TerminalLayer.backend?.send("\u{1b}", to: terminalID)
+    }
+
+    // MARK: Reader
+
+    /// The transcript tail and picture decoding, confined to `queue`.
+    private final class Reader: @unchecked Sendable {
+        let queue = DispatchQueue(label: "PaneChatModel.reader", qos: .userInitiated)
+        private var tail = ConversationTail()
+
+        enum Result {
+            case missing, unchanged
+            case entries([RemoteEntry], images: [String: [NSImage]], reset: Bool)
+        }
+
+        func poll(sessionID: String?, directory: URL?) -> Result {
+            let poll = tail.poll(sessionID: sessionID) { id in
+                directory.flatMap { SessionRename.transcript(sessionID: id, accountDirectory: $0) }
+            }
+            switch poll {
+            case .missing: return .missing
+            case .unchanged: return .unchanged
+            case .entries(var entries, let reset):
+                var images: [String: [NSImage]] = [:]
+                for i in entries.indices {
+                    guard let data = entries[i].images else { continue }
+                    let decoded = data.compactMap(NSImage.init(data:))
+                    if !decoded.isEmpty { images[entries[i].id] = decoded }
+                    entries[i].images = nil
+                }
+                return .entries(entries, images: images, reset: reset)
+            }
+        }
+    }
+}

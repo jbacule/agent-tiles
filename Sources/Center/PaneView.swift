@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// One terminal pane: header, terminal body, and a permission card when Claude needs approval.
+/// One terminal pane: header, terminal body (or, for Claude, its conversation as a chat), and a permission card
+/// when Claude needs approval.
 struct PaneView: View {
     @Environment(AppStore.self) private var store
     let terminal: TerminalSession
@@ -17,8 +18,13 @@ struct PaneView: View {
         VStack(spacing: 0) {
             PaneHeader(terminal: terminal)
             Theme.line.frame(height: 1)
-            TerminalHostView(terminalID: terminal.id, isActive: isActive)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if terminal.showsChat && terminal.isAgent {
+                PaneChatView(terminal: terminal, isActive: isActive)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                TerminalHostView(terminalID: terminal.id, isActive: isActive)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             if needsYou {
                 if let questions = terminal.pendingPermission?.questions {
                     QuestionCard(terminalID: terminal.id, questions: questions)
@@ -80,6 +86,7 @@ private struct PaneHeader: View {
             }
             StateChip(state: terminal.state)
             Spacer(minLength: 0)
+            if terminal.isAgent { ViewModeToggle(terminal: terminal) }
             HStack(spacing: 0) {
                 if isMaximized {
                     Button { store.toggleMaximized(terminal.id) } label: {
@@ -132,6 +139,11 @@ private struct PaneMenu: View {
                     store.movePaneToNewTab(terminal.id, in: terminal.profileID)
                 },
                 .divider,
+                .button(terminal.showsChat ? "Show Terminal" : "Show Chat",
+                        icon: terminal.showsChat ? "terminal" : "bubble.left.and.text.bubble.right",
+                        shortcut: .toggleChat, disabled: !terminal.isAgent) {
+                    store.toggleChat(terminal.id)
+                },
                 .button("Send to Background", icon: "arrow.down.right.square", shortcut: .sendPaneToBackground) {
                     store.detach(terminal.id)
                 },
@@ -143,6 +155,40 @@ private struct PaneMenu: View {
             EllipsisMenuLabel(size: 24)
         }
         .help("Pane actions")
+    }
+}
+
+/// Terminal | Chat, as two small icon segments in a Claude pane's header.
+private struct ViewModeToggle: View {
+    @Environment(AppStore.self) private var store
+    let terminal: TerminalSession
+
+    var body: some View {
+        HStack(spacing: 1) {
+            segment("terminal", chat: false, help: "Terminal")
+            segment("bubble.left.and.text.bubble.right", chat: true, help: "Chat: the conversation, with pictures")
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.panel))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
+        .padding(.trailing, 4)
+    }
+
+    private func segment(_ icon: String, chat: Bool, help: String) -> some View {
+        let on = terminal.showsChat == chat
+        return Button {
+            if !on { store.toggleChat(terminal.id) }
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(on ? Theme.fg : Theme.faint)
+                .frame(width: 24, height: 18)
+                .background(RoundedRectangle(cornerRadius: 4).fill(on ? Theme.raise : ThemeColor.clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help + ShortcutStore.shared.hint(.toggleChat))
+        .accessibilityLabel(help)
     }
 }
 

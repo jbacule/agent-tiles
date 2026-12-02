@@ -12,6 +12,8 @@ struct SavedTerminal: Codable, Hashable {
     var title: String
     var claudeSessionID: String?
     var workingDirectory: String
+    /// The pane showed Chat instead of the terminal.
+    var showsChat: Bool?
 }
 
 indirect enum SavedNode: Codable, Hashable {
@@ -118,7 +120,8 @@ enum WorkspacePersistence {
 
     private static func saved(_ t: TerminalSession) -> SavedTerminal {
         SavedTerminal(projectID: t.projectID, title: t.title,
-                      claudeSessionID: t.claudeSessionID, workingDirectory: t.workingDirectory)
+                      claudeSessionID: t.claudeSessionID, workingDirectory: t.workingDirectory,
+                      showsChat: t.showsChat ? true : nil)
     }
 
     // MARK: Restore
@@ -168,6 +171,7 @@ enum WorkspacePersistence {
                 state: saved.claudeSessionID == nil ? .shell : .idle,
                 workingDirectory: saved.workingDirectory,
                 launchCommand: saved.claudeSessionID.map { ["claude", "--resume", $0] })
+            terminal.showsChat = saved.claudeSessionID != nil && saved.showsChat == true
             store.terminals[terminal.id] = terminal
             store.backend?.start(terminal)
             return terminal.id

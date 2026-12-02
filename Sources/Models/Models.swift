@@ -186,6 +186,9 @@ final class TerminalSession: Identifiable {
     /// Folder the PTY starts in. Follows Claude into a worktree it creates (`claude --worktree`), so a restored
     /// terminal resumes the session from the folder it was saved for.
     var workingDirectory: String
+    /// The pane shows the conversation (`PaneChatView`) instead of the terminal. Claude keeps running in the
+    /// terminal either way.
+    var showsChat = false
     /// Executable + arguments started in the PTY (through the login shell).
     let launchCommand: [String]?
 

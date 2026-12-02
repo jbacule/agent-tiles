@@ -18,6 +18,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     case newTerminalTab, newClaudeSession, newClaudeWorktreeSession, splitRight, splitDown, addFolder, revealInFinder
     // Panes
     case toggleMaximize, nextPane, previousPane, movePaneToNewTab, clearTerminal, sendPaneToBackground, endTerminal
+    case toggleChat
     // Tabs
     case nextTab, previousTab, closeTab
     case tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, lastTab
@@ -41,7 +42,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .newTerminalTab, .newClaudeSession, .newClaudeWorktreeSession, .splitRight, .splitDown, .addFolder,
              .revealInFinder: .terminals
         case .toggleMaximize, .nextPane, .previousPane, .movePaneToNewTab, .clearTerminal, .sendPaneToBackground,
-             .endTerminal: .panes
+             .endTerminal, .toggleChat: .panes
         case .nextTab, .previousTab, .closeTab, .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .lastTab: .tabs
         case .jumpToWaitingAgent, .allow, .allowAlways, .deny: .agents
         case .search, .toggleSidebar, .toggleInspector, .toggleAllProfilesAgents, .zoomIn, .zoomOut, .actualSize,
@@ -69,6 +70,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .sendPaneToBackground: return "Send Pane to Background"
         case .clearTerminal: return "Clear Terminal"
         case .endTerminal: return "End Terminal"
+        case .toggleChat: return "Switch between Chat and Terminal"
         case .nextTab: return "Next Tab"
         case .previousTab: return "Previous Tab"
         case .closeTab: return "Close Tab"
@@ -101,6 +103,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .closeTab: "Terminals keep running in the background"
         case .allow, .allowAlways, .deny: "Answers the active pane's permission prompt"
         case .clearTerminal: "Clears the screen and scrollback"
+        case .toggleChat: "Shows a Claude pane's conversation as a chat, with its pictures"
         case .jumpToWaitingAgent: "Across all profiles"
         case .zoomIn, .zoomOut, .actualSize: "Text size in every terminal"
         case .toggleBrain: "Opens on the desktop you're on, from any profile"
@@ -126,6 +129,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .sendPaneToBackground: return .cmd("w", option: true)
         case .clearTerminal: return .cmd("k")
         case .endTerminal: return nil
+        case .toggleChat: return .cmd("c", shift: true)
         case .nextTab: return .cmd("]", shift: true)
         case .previousTab: return .cmd("[", shift: true)
         case .closeTab: return .cmd("w", shift: true)

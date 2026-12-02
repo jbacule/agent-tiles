@@ -36,6 +36,13 @@ extension AppStore {
         workspaces[t.profileID] = ws
     }
 
+    /// Flip a Claude pane between its terminal and its conversation as a chat.
+    func toggleChat(_ terminalID: UUID) {
+        guard let t = terminals[terminalID], t.isAgent else { return }
+        t.showsChat.toggle()
+        activateTerminalIfNeeded(terminalID)
+    }
+
     /// The tab holding a terminal (for menu state).
     func tab(containing terminalID: UUID) -> WorkspaceTab? {
         guard let t = terminals[terminalID] else { return nil }

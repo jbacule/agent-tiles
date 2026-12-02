@@ -32,6 +32,9 @@ struct AppCommands: Commands {
             item(.splitDown, enabled: projectForNew != nil) { newShell(.splitDown) }
             Divider()
             item(.toggleMaximize, enabled: inSplit) { if let id = activeID { store.toggleMaximized(id) } }
+            item(.toggleChat, enabled: activeID.flatMap { store.terminals[$0] }?.isAgent == true) {
+                if let id = activeID { store.toggleChat(id) }
+            }
             item(.nextPane, enabled: inSplit) { if let p = context?.profileID { store.focusPane(offset: 1, in: p) } }
             item(.previousPane, enabled: inSplit) { if let p = context?.profileID { store.focusPane(offset: -1, in: p) } }
             item(.movePaneToNewTab, enabled: inSplit) {
