@@ -32,7 +32,9 @@ final class TerminalContainerView: NSView {
     /// rearranged, a container can be handed a different terminal while another container takes over its old
     /// one, and SwiftUI briefly keeps old containers alive beside new ones. So a container never decides alone
     /// who holds a terminal view: every change re-places the affected views among all containers that want
-    /// them, preferring one that is in a window, then the newest.
+    /// them, preferring one that is actually on screen (in a visible window, not hidden, with a size), then
+    /// the newest. A container that wants a view but lacks it claims it again on layout, so a pane can't stay
+    /// blank because a stale container (a closed window, a pane SwiftUI is still tearing down) held on to it.
     private static var nextGeneration = 0
     private let generation: Int
     private static let all = NSHashTable<TerminalContainerView>.weakObjects()
@@ -45,6 +47,7 @@ final class TerminalContainerView: NSView {
         clipsToBounds = true
         addSubview(scroller)
         Self.all.add(self)
+        Self.observeWindowsOnce()
     }
 
     /// Thin scrollbar shown while the scrollback is scrolled (see `TerminalScrollMonitor`).
@@ -71,12 +74,22 @@ final class TerminalContainerView: NSView {
         if let view { Self.place(view) }
     }
 
-    /// Puts `view` in the best container that wants it: one in a window first, then the newest.
+    /// How likely the user sees this container: in a visible window, not hidden, laid out with a size.
+    private var visibility: Int {
+        guard let window else { return 0 }
+        var score = 1
+        if window.isVisible { score += 4 }
+        if !isHiddenOrHasHiddenAncestor { score += 2 }
+        if bounds.width > 0, bounds.height > 0 { score += 1 }
+        return score
+    }
+
+    /// Puts `view` in the best container that wants it: the most visible, then the newest.
     private static func place(_ view: AgentTerminalView) {
         let wanting = all.allObjects.filter { $0.terminalView === view }
         guard let best = wanting.max(by: { a, b in
-            let aw = a.window != nil, bw = b.window != nil
-            return aw != bw ? !aw : a.generation < b.generation
+            let av = a.visibility, bv = b.visibility
+            return av != bv ? av < bv : a.generation < b.generation
         }) else { return }
         for other in wanting where other !== best && other.scroller.terminal === view { other.scroller.terminal = nil }
         best.attach(view)
@@ -112,12 +125,59 @@ final class TerminalContainerView: NSView {
 
     override func layout() {
         super.layout()
+        reclaimIfNeeded()
         layoutTerminal()
     }
 
     override func setFrameSize(_ newSize: NSSize) {
+        let wasEmpty = bounds.width <= 0 || bounds.height <= 0
         super.setFrameSize(newSize)
+        // Getting a size makes this container a better holder than one that has none.
+        if wasEmpty, newSize.width > 0, newSize.height > 0 { reclaimIfNeeded() }
         layoutTerminal()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        reclaimIfNeeded()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        if let view = terminalView, view.superview === self { Self.place(view) }
+    }
+
+    /// This container shows a terminal it doesn't hold: re-place it, which hands it here if this is now the
+    /// best holder.
+    private func reclaimIfNeeded() {
+        guard let view = terminalView, view.superview !== self else { return }
+        Self.place(view)
+    }
+
+    /// Re-place every shown terminal. Run after windows open, close or change visibility, since a closed
+    /// window can keep its containers (and so a terminal) alive without telling them.
+    private static func placeAll() {
+        var seen = Set<ObjectIdentifier>()
+        for container in all.allObjects {
+            guard let view = container.terminalView, seen.insert(ObjectIdentifier(view)).inserted else { continue }
+            place(view)
+        }
+    }
+
+    private static var observingWindows = false
+
+    private static func observeWindowsOnce() {
+        guard !observingWindows else { return }
+        observingWindows = true
+        let names: [Notification.Name] = [NSWindow.willCloseNotification, NSWindow.didBecomeKeyNotification,
+                                          NSWindow.didChangeOcclusionStateNotification,
+                                          NSWindow.didDeminiaturizeNotification]
+        for name in names {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                // After the window has finished closing or showing.
+                DispatchQueue.main.async { MainActor.assumeIsolated { placeAll() } }
+            }
+        }
     }
 
     override func viewDidMoveToWindow() {
