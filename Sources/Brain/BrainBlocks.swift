@@ -4,7 +4,8 @@ import Charts
 /// Rich content in Brain chat replies.
 ///
 /// Plain Markdown blocks (headings, lists, tables, code) plus fenced ```ui blocks holding JSON: `buttons`,
-/// `chart`, `stats`, `sessions`, `agents`, `usage` and `callout`. `agents` and `usage` render live app state;
+/// `chart`, `stats`, `sessions`, `agents`, `usage`, `callout`, `worktrees` and `files`. `agents`, `usage`,
+/// `worktrees` and `files` render live app state;
 /// buttons act directly in the app or send a message back to the chat. The format is described to Claude in
 /// `BrainInstructions.uiGuide`.
 enum BrainBlock {

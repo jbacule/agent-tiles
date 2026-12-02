@@ -23,44 +23,10 @@ extension ControlTools {
         // Worktrees
         var rows: [(bytes: Int64, info: [String: Any])] = []
         var safeBytes: Int64 = 0, reviewBytes: Int64 = 0
-        let dayAgo = Date().addingTimeInterval(-86_400)
         for w in worktrees.worktrees {
             let bytes = worktrees.sizes[w.path] ?? 0
-            let sessions = store.sessions.filter { $0.worktreePath == w.path }
-            let lastActive = max(w.modified, sessions.map(\.lastActivity).max() ?? .distantPast)
-            let terminals = store.terminals(inWorktree: w.path).count
-            var reasons: [String] = []
-            var verdict = "safe"
-            func lower(to level: String) {
-                if level == "keep" || (level == "review" && verdict == "safe") { verdict = level }
-            }
-            if terminals > 0 {
-                lower(to: "keep")
-                reasons.append(terminals == 1 ? "an agent is open in it" : "\(terminals) agents are open in it")
-            }
-            if w.hasChanges {
-                lower(to: "review")
-                reasons.append("uncommitted changes would be lost")
-            }
-            switch w.merge {
-            case .merged(let base): reasons.append("its commits are on \(base)")
-            case .noCommits: reasons.append("it never committed anything")
-            case .ahead(let n, let base):
-                lower(to: "review")
-                reasons.append("\(n) \(n == 1 ? "commit" : "commits") not on \(base) (the branch is kept, so they survive)")
-            case .unknown:
-                lower(to: "review")
-                reasons.append("merge status unknown")
-            }
-            if lastActive > dayAgo {
-                lower(to: "review")
-                reasons.append("active \(RelativeTime.short(lastActive)) ago")
-            } else {
-                reasons.append("idle for \(RelativeTime.short(lastActive))")
-            }
-            if !sessions.isEmpty {
-                reasons.append(sessions.count == 1 ? "its session would leave the list" : "its \(sessions.count) sessions would leave the list")
-            }
+            let assessment = worktrees.assess(w, store: store)
+            let verdict = assessment.verdict.rawValue, reasons = assessment.reasons, lastActive = assessment.lastActive
             if verdict == "safe" { safeBytes += bytes } else if verdict == "review" { reviewBytes += bytes }
 
             var info: [String: Any] = [
@@ -159,7 +125,57 @@ extension ControlTools {
         }.value
     }
 
-    private static func size(_ bytes: Int64) -> String {
+    static func size(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+/// How safe a worktree is to remove. Shared by `cleanup_recommendations` and the assistant's worktrees block.
+struct WorktreeAssessment {
+    enum Verdict: String { case safe, review, keep }
+    var verdict: Verdict = .safe
+    var reasons: [String] = []
+    var lastActive: Date = .distantPast
+}
+
+extension WorktreeList {
+    /// Safe: nothing would be lost (merged or never committed, no uncommitted changes, no open terminal, idle a
+    /// day). Review: unmerged commits, uncommitted changes, unknown status or recent work. Keep: an agent is open in it.
+    func assess(_ w: WorktreeInfo, store: AppStore) -> WorktreeAssessment {
+        var a = WorktreeAssessment()
+        func lower(to level: WorktreeAssessment.Verdict) {
+            if level == .keep || (level == .review && a.verdict == .safe) { a.verdict = level }
+        }
+        let sessions = store.sessions.filter { $0.worktreePath == w.path }
+        a.lastActive = max(w.modified, sessions.map(\.lastActivity).max() ?? .distantPast)
+        let terminals = store.terminals(inWorktree: w.path).count
+        if terminals > 0 {
+            lower(to: .keep)
+            a.reasons.append(terminals == 1 ? "an agent is open in it" : "\(terminals) agents are open in it")
+        }
+        if w.hasChanges {
+            lower(to: .review)
+            a.reasons.append("uncommitted changes would be lost")
+        }
+        switch w.merge {
+        case .merged(let base): a.reasons.append("its commits are on \(base)")
+        case .noCommits: a.reasons.append("it never committed anything")
+        case .ahead(let n, let base):
+            lower(to: .review)
+            a.reasons.append("\(n) \(n == 1 ? "commit" : "commits") not on \(base) (the branch is kept, so they survive)")
+        case .unknown:
+            lower(to: .review)
+            a.reasons.append("merge status unknown")
+        }
+        if a.lastActive > Date().addingTimeInterval(-86_400) {
+            lower(to: .review)
+            a.reasons.append("active \(RelativeTime.short(a.lastActive)) ago")
+        } else {
+            a.reasons.append("idle for \(RelativeTime.short(a.lastActive))")
+        }
+        if !sessions.isEmpty {
+            a.reasons.append(sessions.count == 1 ? "its session would leave the list" : "its \(sessions.count) sessions would leave the list")
+        }
+        return a
     }
 }

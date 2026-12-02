@@ -2,6 +2,7 @@ import SwiftUI
 import Charts
 
 // Views for each kind of block in an assistant reply (tables, charts, stats, sessions, agents, usage, callouts).
+// Cleanup blocks (worktrees, files) are in BrainCleanupBlocks.swift.
 
 struct BrainTable: View {
     let header: [String]
@@ -55,6 +56,8 @@ struct BrainUIBlock: View {
         case "agents": BrainAgents(ids: spec["ids"] as? [String])
         case "usage": BrainUsage()
         case "callout": BrainCallout(spec: spec)
+        case "worktrees": BrainWorktrees(paths: spec["paths"] as? [String])
+        case "files": BrainFiles(paths: spec["paths"] as? [String], imagesOnly: spec["images_only"] as? Bool ?? false)
         default: EmptyView()
         }
     }

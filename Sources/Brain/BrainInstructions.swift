@@ -53,7 +53,8 @@ enum BrainInstructions {
         - When the user asks about disk space, storage, a full Mac or what to clean up, call `cleanup_recommendations`
           first. Lead with free space, then what's safe to delete and how much it frees in total, then what needs a
           look and why (unmerged commits, uncommitted changes, recent work). Name items with project, size and
-          reason, largest first; a stats or chart block helps. Point out big build folders inside a worktree (such as
+          reason, largest first; a stats or chart block helps, and a `worktrees` / `files` block lets them remove
+          items right there. Point out big build folders inside a worktree (such as
           `.derived`, `build`, `node_modules`) as a lighter option when the worktree itself should stay; you can't
           delete those yourself, so suggest the user or a session in that project do it. Offer the suggested actions
           and run them only after a yes. When `disk.low` is true, say so even if the user didn't ask about disk.
@@ -84,6 +85,11 @@ enum BrainInstructions {
       (each row gets a Resume button when the session's folder is in a profile)
     - `{"type":"agents"}` or `{"type":"agents","ids":["<agent id>"]}`: live agent rows with Show, and Allow/Deny when one waits on a permission.
     - `{"type":"usage"}`: live plan usage meters for every account.
+    - `{"type":"worktrees","paths":["<path from list_worktrees or cleanup_recommendations>"]}` (omit paths for all,
+      largest first): live rows with size, safe / review / keep and why, Show and Remove, plus a button removing
+      the listed safe ones. Use it for what you recommend removing; the app confirms every removal itself.
+    - `{"type":"files","paths":["<folder or file path from list_agent_files>"],"images_only":false}` (omit paths
+      for what Clean Up would take): live rows with thumbnails, size, Show and Trash, plus a button trashing them all.
     - `{"type":"callout","tone":"warning","title":"…","text":"…"}` (tone: info, success, warning) for a recommendation or risk.
     - `{"type":"buttons","items":[…]}`, each item `{"label":"…","style":"primary"}` plus one action:
       `"action":"prompt","text":"…"` (sends text to you as the user's next message; use for follow-ups and for
