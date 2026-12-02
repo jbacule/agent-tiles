@@ -31,50 +31,87 @@ final class RemoteServer {
     private(set) var problem: String?
     /// The phones connected now.
     private(set) var connectedDevices: [ConnectedDevice] = []
-    /// Every phone that has connected, newest first (kept across launches, in `remote.devices`).
-    private(set) var knownDevices: [KnownDevice] = RemoteServer.loadKnownDevices()
+    /// Every paired phone, newest first, each with its own key (`<support folder>/remote/devices.json`, 0600).
+    private(set) var pairedDevices: [PairedDevice] = RemoteServer.loadPairedDevices()
 
     struct ConnectedDevice: Identifiable, Equatable {
         let id: ObjectIdentifier
+        /// Nil while a phone is still on the pairing code's key (it's given its own right after `register`).
+        var deviceID: String?
         var name: String
         var via: String
         var since: Date
     }
 
-    struct KnownDevice: Codable, Identifiable, Equatable {
+    struct PairedDevice: Codable, Identifiable, Equatable {
+        var id: String
         var name: String
+        /// Its own key (base64url). Forgetting the phone deletes it, which locks the phone out.
+        var key: String
+        var pairedAt: Date
         var lastSeen: Date
         var via: String
-        var id: String { name }
     }
 
-    private static let knownDevicesKey = "remote.devices"
+    private static var devicesURL: URL { AppPaths.supportDirectory.appendingPathComponent("remote/devices.json") }
 
-    private static func loadKnownDevices() -> [KnownDevice] {
-        guard let data = UserDefaults.standard.data(forKey: knownDevicesKey),
-              let list = try? JSONDecoder().decode([KnownDevice].self, from: data) else { return [] }
+    private static func loadPairedDevices() -> [PairedDevice] {
+        guard let data = try? Data(contentsOf: devicesURL),
+              let list = try? JSONDecoder().decode([PairedDevice].self, from: data) else { return [] }
         return list
     }
 
-    /// Forgets a phone in the list. Its pairing still works until Reset Pairing.
-    func forgetDevice(_ name: String) {
-        knownDevices.removeAll { $0.name == name }
-        saveKnownDevices()
+    private func savePairedDevices() {
+        guard let data = try? JSONEncoder().encode(pairedDevices) else { return }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: Self.devicesURL.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                attributes: [.posixPermissions: 0o700])
+        fm.createFile(atPath: Self.devicesURL.path, contents: data, attributes: [.posixPermissions: 0o600])
     }
 
-    private func saveKnownDevices() {
-        if let data = try? JSONEncoder().encode(knownDevices) {
-            UserDefaults.standard.set(data, forKey: Self.knownDevicesKey)
+    /// Forgets a phone: deletes its key and restarts the listener without it, which disconnects it if it's connected.
+    /// It can't connect again until it scans a new code. Other phones reconnect on their own within seconds.
+    func forgetDevice(_ id: String) {
+        pairedDevices.removeAll { $0.id == id }
+        savePairedDevices()
+        restart()
+    }
+
+    /// Updates a paired phone's name, last-seen time and connection.
+    private func remember(_ client: Client) {
+        guard let id = client.deviceID, let i = pairedDevices.firstIndex(where: { $0.id == id }) else { return }
+        if let name = client.device { pairedDevices[i].name = name }
+        pairedDevices[i].lastSeen = .now
+        pairedDevices[i].via = client.via
+        savePairedDevices()
+    }
+
+    /// A phone that connected with the pairing code's key gets its own: saved here, sent to the phone, then the
+    /// pairing code moves to a fresh one-time key (so a code that was shared can't pair another phone) and the
+    /// listener restarts with the new key list. The phone reconnects with its key.
+    private func enroll(_ client: Client) {
+        let device = PairedDevice(id: UUID().uuidString.lowercased(), name: client.device ?? "Phone",
+                                  key: RemoteTLS.newKey(), pairedAt: .now, lastSeen: .now, via: client.via)
+        pairedDevices.insert(device, at: 0)
+        savePairedDevices()
+        client.deviceID = device.id
+        updateDevices()
+        send(.enrolled(deviceID: device.id, key: device.key), to: client)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            Self.writeNewKey()
+            self?.restart()
         }
     }
 
-    /// Records that `client` is (or was, until now) connected.
-    private func remember(_ client: Client) {
-        guard let name = client.device else { return }
-        knownDevices.removeAll { $0.name == name }
-        knownDevices.insert(KnownDevice(name: name, lastSeen: .now, via: client.via), at: 0)
-        if knownDevices.count > 12 { knownDevices.removeLast(knownDevices.count - 12) }
-        saveKnownDevices()
+    /// Stops and starts listening with the current keys (connected phones drop and reconnect).
+    private func restart() {
+        guard isEnabled else { return }
+        stop()
+        // A beat for the old listener to let go of the port.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, self.isEnabled else { return }
+            self.start()
+        }
     }
     private(set) var pairing: RemotePairing?
 
@@ -127,9 +164,11 @@ final class RemoteServer {
                                 hosts: Self.addresses(), port: Self.port, key: Self.loadOrMakeKey())
     }
 
-    /// New key: every paired phone is disconnected and must scan the new code.
+    /// Forgets every phone and makes a new pairing code: all are disconnected and must scan the new code.
     func resetPairing() {
         Self.writeNewKey()
+        pairedDevices = []
+        savePairedDevices()
         let wasOn = isEnabled
         stop()
         refreshPairing()
@@ -175,7 +214,8 @@ final class RemoteServer {
         guard let pairing, let port = NWEndpoint.Port(rawValue: pairing.port) else { return }
         let listener: NWListener
         do {
-            listener = try NWListener(using: RemoteTLS.parameters(key: pairing.key), on: port)
+            listener = try NWListener(using: RemoteTLS.serverParameters(
+                pairingKey: pairing.key, devices: pairedDevices.map { ($0.id, $0.key) }), on: port)
         } catch {
             problem = "Couldn't listen on port \(pairing.port): \(error.localizedDescription)"
             return
@@ -256,7 +296,8 @@ final class RemoteServer {
 
     private func updateDevices() {
         connectedDevices = clients.values.compactMap { c in
-            c.device.map { ConnectedDevice(id: ObjectIdentifier(c), name: $0, via: c.via, since: c.connectedAt) }
+            c.device.map { ConnectedDevice(id: ObjectIdentifier(c), deviceID: c.deviceID, name: $0, via: c.via,
+                                           since: c.connectedAt) }
         }
         .sorted { $0.since < $1.since }
     }
@@ -301,6 +342,21 @@ final class RemoteServer {
         switch action {
         case .hello(let device, _):
             client.device = device
+            updateDevices()
+            return nil
+        case .register(let deviceID):
+            guard let deviceID else {
+                // Connected with the pairing code's key: give it its own.
+                enroll(client)
+                return nil
+            }
+            guard pairedDevices.contains(where: { $0.id == deviceID }) else {
+                // A forgotten phone. Never re-pair it here: it has to scan a new code.
+                let id = ObjectIdentifier(client)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.drop(id) }
+                return RemoteProtocol.forgottenError
+            }
+            client.deviceID = deviceID
             remember(client)
             updateDevices()
             return nil
@@ -618,6 +674,8 @@ final class RemoteServer {
         var buffer = LineBuffer()
         /// Set by `hello`; snapshots go only to clients that said hello.
         var device: String?
+        /// Set by `register`: which paired phone this is.
+        var deviceID: String?
         /// The agent whose conversation this phone has open.
         var watching: UUID?
         var tail: RemoteTranscriptFollower?

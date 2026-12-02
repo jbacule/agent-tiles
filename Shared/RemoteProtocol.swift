@@ -13,6 +13,8 @@ import CryptoKit
 
 enum RemoteProtocol {
     static let version = 1
+    /// The `register` error for a phone the Mac has forgotten. The phone stops reconnecting and asks to pair again.
+    static let forgottenError = "This phone was forgotten on this Mac. Pair it again from Settings."
     static let serviceType = "_agenttiles._tcp"
     /// Fixed ports so a Tailscale address works without Bonjour. Agent Tiles Dev uses its own.
     static let port: UInt16 = 47820
@@ -165,6 +167,9 @@ struct RemoteEntry: Codable, Equatable, Identifiable, Sendable {
 
 enum RemoteAction: Codable, Sendable {
     case hello(device: String, version: Int)
+    /// Right after `hello`: which paired phone this is (nil when it connected with the pairing code's one-time key).
+    /// The Mac answers an unknown phone with `RemoteMessage.enrolled` and its own key.
+    case register(deviceID: String?)
     case answer(agentID: UUID, decision: RemoteDecision)
     /// Typed into the agent's terminal. While it's working Claude queues it for after the current turn.
     case sendPrompt(agentID: UUID, text: String)
@@ -208,6 +213,9 @@ enum RemoteMessage: Codable, Sendable {
     case screen(agentID: UUID, cols: Int, rows: Int, data: Data)
     /// New output of the mirrored terminal, exactly as the program wrote it.
     case output(agentID: UUID, data: Data)
+    /// This phone's own id and key, replacing the pairing code's one-time key. The phone saves them and reconnects;
+    /// Forget on the Mac deletes the key, so only that phone is cut off.
+    case enrolled(deviceID: String, key: String)
 }
 
 enum RemoteCoding {
@@ -260,8 +268,13 @@ struct RemotePairing: Codable, Equatable, Sendable {
     /// LAN and Tailscale addresses, tried after Bonjour.
     var hosts: [String]
     var port: UInt16
-    /// 32 random bytes, base64url.
+    /// 32 random bytes, base64url: the pairing code's one-time key, then (after `enrolled`) this phone's own.
     var key: String
+    /// Set once the Mac has given this phone its own key.
+    var deviceID: String?
+
+    /// The TLS-PSK identity that tells the Mac which key to expect.
+    var identity: String { RemoteTLS.identity(deviceID: deviceID) }
 
     var url: URL {
         var c = URLComponents()
@@ -305,16 +318,36 @@ struct RemotePairing: Codable, Equatable, Sendable {
 }
 
 enum RemoteTLS {
-    /// TCP + TLS-PSK parameters for both ends. The PSK is derived from the pairing key.
-    static func parameters(key: String) -> NWParameters {
-        let secret = Data(base64URL: key) ?? Data()
-        let psk = HMAC<SHA256>.authenticationCode(for: Data("Agent Tiles Remote v1".utf8),
-                                                  using: SymmetricKey(data: secret))
+    /// `agent-tiles-remote` for the pairing code's key, `agent-tiles-remote/<id>` for a paired phone's own key.
+    static func identity(deviceID: String?) -> String {
+        deviceID.map { RemoteProtocol.pskIdentity + "/" + $0 } ?? RemoteProtocol.pskIdentity
+    }
+
+    /// The phone's side: its one key.
+    static func parameters(key: String, identity: String = RemoteProtocol.pskIdentity) -> NWParameters {
+        parameters(keys: [(key, identity)])
+    }
+
+    /// The Mac's side: the pairing code's key and every paired phone's key, each under its identity.
+    static func serverParameters(pairingKey: String, devices: [(id: String, key: String)]) -> NWParameters {
+        parameters(keys: [(pairingKey, identity(deviceID: nil))] + devices.map { ($0.key, identity(deviceID: $0.id)) })
+    }
+
+    /// TCP + TLS-PSK. Each PSK is derived from its key.
+    private static func parameters(keys: [(key: String, identity: String)]) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let options = tls.securityProtocolOptions
-        let pskData = Data(psk).withUnsafeBytes { DispatchData(bytes: $0) }
-        let identity = Data(RemoteProtocol.pskIdentity.utf8).withUnsafeBytes { DispatchData(bytes: $0) }
-        sec_protocol_options_add_pre_shared_key(options, pskData as __DispatchData, identity as __DispatchData)
+        for (key, identity) in keys {
+            let secret = Data(base64URL: key) ?? Data()
+            let psk = HMAC<SHA256>.authenticationCode(for: Data("Agent Tiles Remote v1".utf8),
+                                                      using: SymmetricKey(data: secret))
+            let pskData = Data(psk).withUnsafeBytes { DispatchData(bytes: $0) }
+            let idData = Data(identity.utf8).withUnsafeBytes { DispatchData(bytes: $0) }
+            sec_protocol_options_add_pre_shared_key(options, pskData as __DispatchData, idData as __DispatchData)
+        }
+        // Every connection proves its key: a resumed session would let a forgotten phone back in on its old one.
+        sec_protocol_options_set_tls_resumption_enabled(options, false)
+        sec_protocol_options_set_tls_tickets_enabled(options, false)
         sec_protocol_options_append_tls_ciphersuite(options, tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!)
         sec_protocol_options_set_min_tls_protocol_version(options, .TLSv12)
         sec_protocol_options_set_max_tls_protocol_version(options, .TLSv12)

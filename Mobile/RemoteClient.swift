@@ -100,7 +100,8 @@ final class RemoteClient {
             }
             guard wantsConnection, !Task.isCancelled else { return }
             status = .offline("Can't reach \(pairing.macName). Check that Agent Tiles is open there with "
-                              + "Settings ▸ Mobile on, and that this phone is on the same Wi-Fi or on Tailscale.")
+                              + "Settings ▸ Mobile on, and that this phone is on the same Wi-Fi or on Tailscale. If this phone was "
+                              + "forgotten there, pair it again from Settings.")
             try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
             delay = min(delay * 2, 15)
         }
@@ -114,14 +115,14 @@ final class RemoteClient {
         }
         for endpoint in endpoints {
             if Task.isCancelled { return nil }
-            if let c = await open(endpoint, key: pairing.key) { return c }
+            if let c = await open(endpoint, pairing: pairing) { return c }
         }
         return nil
     }
 
     /// One attempt; nil when it fails, waits (unreachable) or takes over 5 s.
-    private func open(_ endpoint: NWEndpoint, key: String) async -> NWConnection? {
-        let c = NWConnection(to: endpoint, using: RemoteTLS.parameters(key: key))
+    private func open(_ endpoint: NWEndpoint, pairing: RemotePairing) async -> NWConnection? {
+        let c = NWConnection(to: endpoint, using: RemoteTLS.parameters(key: pairing.key, identity: pairing.identity))
         let once = Once()
         return await withCheckedContinuation { (cont: CheckedContinuation<NWConnection?, Never>) in
             let finish: @Sendable (Bool) -> Void = { ok in
@@ -155,6 +156,14 @@ final class RemoteClient {
         Task {
             do {
                 try await perform(.hello(device: UIDevice.current.name, version: RemoteProtocol.version))
+                do {
+                    try await perform(.register(deviceID: pairing?.deviceID))
+                } catch let failure as Failure where failure.message == RemoteProtocol.forgottenError {
+                    // The Mac forgot this phone: stop retrying until it's paired again.
+                    wantsConnection = false
+                    dropConnection(reason: failure.message)
+                    return
+                }
                 if connection === c { status = .connected }
                 if let watching { try? await perform(.watch(agentID: watching)) }
                 if let mirroring { try? await perform(.watchTerminal(agentID: mirroring)) }
@@ -199,6 +208,18 @@ final class RemoteClient {
         case .snapshot(let s):
             snapshot = s
             learnAddresses(s)
+        case .enrolled(let deviceID, let key):
+            // This phone's own key: save it, then reconnect with it (the Mac restarts its listener with it).
+            guard var p = pairing else { return }
+            p.deviceID = deviceID
+            p.key = key
+            pairing = p
+            PairingStore.save(p)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                guard let self, self.wantsConnection else { return }
+                self.dropConnection(reason: "Switching to this phone's own key…")
+                self.connect()
+            }
         case .transcript(let agentID, let entries, let reset):
             if reset || transcripts[agentID] == nil {
                 transcripts[agentID] = entries

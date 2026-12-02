@@ -8,6 +8,7 @@ struct MobileSettingsView: View {
     @State private var server = RemoteServer.shared
     @State private var copied = false
     @State private var confirmReset = false
+    @State private var confirmForget: String?
 
     var body: some View {
         @Bindable var server = server
@@ -70,33 +71,42 @@ struct MobileSettingsView: View {
 
     // MARK: Devices
 
-    /// Phones connected now (green, how they connect and since when), then ones seen before (last seen).
+    /// Paired phones: connected ones first (green, how they connect and since when), then the rest (last seen).
+    /// Each can be forgotten, which deletes its key and disconnects it.
     private var devices: some View {
-        let connectedNames = Set(server.connectedDevices.map(\.name))
-        let earlier = server.knownDevices.filter { !connectedNames.contains($0.name) }
+        let connected = Dictionary(server.connectedDevices.compactMap { d in d.deviceID.map { ($0, d) } },
+                                   uniquingKeysWith: { first, _ in first })
+        let paired = server.pairedDevices.sorted { (connected[$0.id] != nil ? 0 : 1, $1.lastSeen) < (connected[$1.id] != nil ? 0 : 1, $0.lastSeen) }
+        // Phones still on the pairing code's key (an older app version) have no id to forget yet.
+        let unregistered = server.connectedDevices.filter { $0.deviceID == nil }
         return VStack(alignment: .leading, spacing: 0) {
-            if server.connectedDevices.isEmpty && earlier.isEmpty {
-                Text("No phone has connected yet. Scan the code below with Agent Tiles on your phone.")
+            if paired.isEmpty && unregistered.isEmpty {
+                Text("No phone is paired. Scan the code below with Agent Tiles on your phone.")
                     .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
                     .padding(.horizontal, 12).padding(.vertical, 11)
             }
-            ForEach(Array(server.connectedDevices.enumerated()), id: \.element.id) { i, device in
+            ForEach(Array(paired.enumerated()), id: \.element.id) { i, device in
                 if i > 0 { Theme.line.frame(height: 1) }
-                deviceRow(name: device.name, connected: true,
-                          detail: "Connected via \(device.via) · since \(device.since.formatted(date: .omitted, time: .shortened))")
+                if let now = connected[device.id] {
+                    deviceRow(id: device.id, name: device.name, connected: true,
+                              detail: "Connected via \(now.via) · since \(now.since.formatted(date: .omitted, time: .shortened))")
+                } else {
+                    deviceRow(id: device.id, name: device.name, connected: false,
+                              detail: "Last seen \(device.lastSeen.formatted(.relative(presentation: .named))) via \(device.via)")
+                }
             }
-            ForEach(Array(earlier.enumerated()), id: \.element.id) { i, device in
-                if i > 0 || !server.connectedDevices.isEmpty { Theme.line.frame(height: 1) }
-                deviceRow(name: device.name, connected: false,
-                          detail: "Last seen \(device.lastSeen.formatted(.relative(presentation: .named))) via \(device.via)",
-                          forget: { server.forgetDevice(device.name) })
+            ForEach(Array(unregistered.enumerated()), id: \.element.id) { i, device in
+                if i > 0 || !paired.isEmpty { Theme.line.frame(height: 1) }
+                deviceRow(id: nil, name: device.name, connected: true,
+                          detail: "Connected via \(device.via) with an older app version. Update it to forget it here.")
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8).fill(Theme.pane))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
     }
 
-    private func deviceRow(name: String, connected: Bool, detail: String, forget: (() -> Void)? = nil) -> some View {
+    private func deviceRow(id: String?, name: String, connected: Bool, detail: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "iphone")
                 .font(.system(size: 15))
@@ -108,12 +118,24 @@ struct MobileSettingsView: View {
                     if connected { Circle().fill(Theme.done).frame(width: 6, height: 6) }
                 }
                 Text(detail).font(.system(size: 11)).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            if let forget {
-                Button("Remove", action: forget)
-                    .buttonStyle(SidebarButtonStyle(compact: true))
-                    .help("Removes it from this list. To stop a phone from connecting, use Reset Pairing.")
+            if let id {
+                Button(confirmForget == id ? "Click Again to Forget" : "Forget") {
+                    if confirmForget == id {
+                        server.forgetDevice(id)
+                        confirmForget = nil
+                    } else {
+                        confirmForget = id
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                            if confirmForget == id { confirmForget = nil }
+                        }
+                    }
+                }
+                .buttonStyle(SidebarButtonStyle(compact: true))
+                .foregroundStyle(Theme.error)
+                .help("Disconnects this phone and deletes its key. It has to scan a new code to connect again.")
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
@@ -136,8 +158,9 @@ struct MobileSettingsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Open Agent Tiles on your phone and scan this code.")
                         .font(.system(size: 12.5)).foregroundStyle(Theme.fg)
-                    Text("Anyone with this code can control your agents. Reset Pairing makes a new code and "
-                         + "disconnects every paired phone. A paired phone picks up new addresses on its own.")
+                    Text("Anyone with this code can pair a phone. It works once: the phone gets its own key and "
+                         + "the code changes. Reset Pairing forgets every phone. Paired phones pick up new "
+                         + "addresses on their own.")
                         .font(.system(size: 11)).foregroundStyle(Theme.faint)
                         .fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading, spacing: 3) {
