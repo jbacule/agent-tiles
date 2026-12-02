@@ -22,6 +22,8 @@ final class RemoteClient {
     var isStale: Bool { status != .connected }
     /// Conversations received for watched agents, by agent. Nil until the Mac has sent one.
     private(set) var transcripts: [UUID: [RemoteEntry]] = [:]
+    /// The slash commands each watched agent takes, for the `/` menu.
+    private(set) var commands: [UUID: [RemoteCommand]] = [:]
     /// The agent whose conversation is open.
     private(set) var watching: UUID?
     /// The agent whose terminal is mirrored.
@@ -238,6 +240,8 @@ final class RemoteClient {
                 if list.count > 600 { list.removeFirst(list.count - 600) }
                 transcripts[agentID] = list
             }
+        case .commands(let agentID, let list):
+            commands[agentID] = list
         case .screen(let agentID, _, _, _), .output(let agentID, _):
             if agentID == mirroring { terminalSink?(message) }
         case .reply(let id, let error):

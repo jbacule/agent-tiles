@@ -16,6 +16,7 @@ struct PaneChatView: View {
     @State private var escMonitor: Any?
     @State private var pasteMonitor: Any?
     @State private var hostWindow: NSWindow?
+    @State private var commandIndex = 0
     @FocusState private var inputFocused: Bool
 
     init(terminal: TerminalSession, isActive: Bool) {
@@ -127,7 +128,9 @@ struct PaneChatView: View {
                                                by: { $0.subagent! })
                         let finished = Dictionary(entries.compactMap { e in e.subagent.flatMap { s in e.finished.map { (s, $0) } } },
                                                   uniquingKeysWith: { _, last in last })
-                        ForEach(entries.filter { $0.kind != .result && $0.subagent == nil }) { entry in
+                        // Messages still in Claude Code's queue go last, under the working row.
+                        ForEach(entries.filter { $0.kind != .result && $0.subagent == nil && $0.pending != true
+                                                 && !($0.kind == .note && $0.text.isEmpty) }) { entry in
                             ChatEntryRow(entry: entry, result: results[entry.id], images: model.images,
                                          running: working && entry.id == lastTool && results[entry.id] == nil,
                                          steps: steps[entry.id] ?? [], finished: finished[entry.id], agentWorking: working,
@@ -141,6 +144,10 @@ struct PaneChatView: View {
                         .frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     if working { workingRow }
+                    ForEach(entries?.filter { $0.pending == true } ?? []) { entry in
+                        ChatEntryRow(entry: entry, result: nil, images: model.images, running: false, steps: [],
+                                     finished: nil, agentWorking: working, open: { viewing = $0 })
+                    }
                     Color.clear.frame(height: 1).id(Self.bottomID)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 14)
@@ -188,7 +195,11 @@ struct PaneChatView: View {
         let blocked = model.blockedReason(terminal)
         let working = terminal.state == .working
         let empty = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.attachments.isEmpty
+        let suggestion = model.draft.isEmpty && !working ? model.suggestion : nil
+        let waiting = PromptQueue.shared.waiting(terminal.id)
         return VStack(alignment: .leading, spacing: 6) {
+            if !matches.isEmpty { commandMenu }
+            if !waiting.isEmpty { waitingList(waiting) }
             if !model.attachments.isEmpty { attachmentStrip }
             HStack(alignment: .bottom, spacing: 6) {
                 Button(action: pickFiles) {
@@ -201,7 +212,8 @@ struct PaneChatView: View {
                 .buttonStyle(.plain)
                 .help("Attach files or pictures (or drop them on the chat, or paste with ⌘V)")
                 .padding(.bottom, 3)
-                TextField(blocked ?? (working ? "Queue a message for Claude…" : "Message Claude…"),
+                TextField(blocked ?? suggestion ?? (working ? "Message Claude while it works…"
+                                                    : "Message Claude, or / for commands…"),
                           text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
@@ -210,26 +222,69 @@ struct PaneChatView: View {
                     .focused($inputFocused)
                     .onSubmit(send)
                     .onKeyPress(.return, phases: .down) { press in
-                        guard press.modifiers.contains(.shift) else { return .ignored }
-                        // Shift-Return adds a line at the cursor; Return alone sends.
-                        NSApp.sendAction(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil)
+                        if press.modifiers.contains(.shift) {
+                            // Shift-Return adds a line at the cursor; Return alone sends.
+                            NSApp.sendAction(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil)
+                            return .handled
+                        }
+                        if press.modifiers.contains(.option), working {
+                            sendAfterTurn()
+                            return .handled
+                        }
+                        guard let command = selectedCommand else { return .ignored }
+                        complete(command)
+                        return .handled
+                    }
+                    .onKeyPress(.tab) {
+                        if let command = selectedCommand {
+                            complete(command)
+                            return .handled
+                        }
+                        return model.acceptSuggestion() ? .handled : .ignored
+                    }
+                    .onKeyPress(.upArrow) {
+                        guard !matches.isEmpty else { return .ignored }
+                        commandIndex = (commandIndex - 1 + matches.count) % matches.count
+                        return .handled
+                    }
+                    .onKeyPress(.downArrow) {
+                        guard !matches.isEmpty else { return .ignored }
+                        commandIndex = (commandIndex + 1) % matches.count
                         return .handled
                     }
                     .onKeyPress(.escape) {
+                        if !matches.isEmpty {
+                            model.draft = ""
+                            return .handled
+                        }
                         guard working else { return .ignored }
                         model.interrupt()
                         return .handled
                     }
+                    .onChange(of: model.draft) { _, _ in commandIndex = 0 }
                     .padding(.vertical, 7)
                     .disabled(blocked != nil)
+                if suggestion != nil {
+                    Text("Tab to edit · Return to send")
+                        .font(.system(size: 10.5)).foregroundStyle(Theme.faint)
+                        .fixedSize()
+                        .padding(.bottom, 9)
+                }
                 if working && empty {
                     roundButton("stop.fill", fill: Theme.error.opacity(0.18), ink: Theme.error,
                                 help: "Interrupt Claude (Esc)") { model.interrupt() }
                 } else {
-                    roundButton("arrow.up", fill: empty || blocked != nil ? Theme.raise : Theme.accent,
-                                ink: empty || blocked != nil ? Theme.faint : Theme.accentInk,
-                                help: "Send (Return) · New line (Shift-Return)", action: send)
-                        .disabled(empty || blocked != nil)
+                    if working {
+                        roundButton("clock", fill: Theme.raise, ink: Theme.muted,
+                                    help: "Send after this turn ends (Option-Return)", action: sendAfterTurn)
+                            .disabled(blocked != nil)
+                    }
+                    let ready = (!empty || suggestion != nil) && blocked == nil
+                    roundButton("arrow.up", fill: ready ? Theme.accent : Theme.raise,
+                                ink: ready ? Theme.accentInk : Theme.faint,
+                                help: working ? "Send now: Claude reads it at its next step (Return)"
+                                    : "Send (Return) · New line (Shift-Return)", action: send)
+                        .disabled(!ready)
                 }
             }
             .padding(.leading, 6).padding(.trailing, 5).padding(.vertical, 2)
@@ -243,6 +298,82 @@ struct PaneChatView: View {
         .frame(maxWidth: .infinity)
         .background(Theme.panel)
         .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+    }
+
+    // MARK: Slash Commands
+
+    private var matches: [RemoteCommand] { RemoteCommand.matches(model.draft, in: model.commands) }
+
+    private var selectedCommand: RemoteCommand? {
+        let list = matches
+        return list.isEmpty ? nil : list[min(commandIndex, list.count - 1)]
+    }
+
+    /// Return or Tab on a row: a command that takes text is filled in to finish typing; one that doesn't, or one
+    /// typed in full, is sent.
+    private func complete(_ command: RemoteCommand) {
+        if command.takesArgument == true && model.draft.lowercased() != "/\(command.name)" {
+            model.draft = "/\(command.name) "
+            return
+        }
+        model.draft = "/\(command.name)"
+        send()
+    }
+
+    private var commandMenu: some View {
+        let list = matches
+        let selected = min(commandIndex, list.count - 1)
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(list.enumerated()), id: \.element.name) { index, command in
+                        ChatCommandRow(command: command, selected: index == selected) {
+                            complete(command)
+                            inputFocused = true
+                        }
+                        .id(command.name)
+                    }
+                }
+                .padding(4)
+            }
+            .frame(maxHeight: 220)
+            .fixedSize(horizontal: false, vertical: true)
+            .onChange(of: selected) { _, i in
+                if list.indices.contains(i) { proxy.scrollTo(list[i].name) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.pane))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
+    }
+
+    // MARK: Waiting
+
+    /// Messages held until Claude's turn ends: send one now, or drop it.
+    private func waitingList(_ items: [PromptQueue.Item]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                HStack(alignment: .center, spacing: 8) {
+                    Image(systemName: "clock").font(.system(size: 10.5)).foregroundStyle(Theme.faint)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.text.isEmpty ? item.files.map(\.lastPathComponent).joined(separator: ", ") : item.text)
+                            .font(.system(size: 12.5)).foregroundStyle(Theme.fg).lineLimit(2)
+                        Text("Sends when Claude finishes this turn")
+                            .font(.system(size: 10.5)).foregroundStyle(Theme.faint)
+                    }
+                    Spacer(minLength: 6)
+                    Button("Send Now") { PromptQueue.shared.sendNow(index, of: terminal.id) }
+                        .buttonStyle(CenterButtonStyle())
+                        .help("Send it now: Claude reads it at its next step")
+                    Button { PromptQueue.shared.remove(index, of: terminal.id) } label: { Image(systemName: "xmark") }
+                        .buttonStyle(IconButtonStyle(size: 24))
+                        .help("Don't send")
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.pane))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
+            }
+        }
     }
 
     private func roundButton(_ symbol: String, fill: ThemeColor, ink: ThemeColor, help: String,
@@ -273,6 +404,12 @@ struct PaneChatView: View {
 
     private func send() {
         model.send(store: store)
+        inputFocused = true
+    }
+
+    /// Holds the message on the Mac until Claude's turn ends, instead of Claude reading it mid-turn.
+    private func sendAfterTurn() {
+        model.send(store: store, afterTurn: true)
         inputFocused = true
     }
 
@@ -343,6 +480,12 @@ private struct ChatEntryRow: View {
             HStack {
                 Spacer(minLength: 60)
                 VStack(alignment: .trailing, spacing: 6) {
+                    if entry.pending == true {
+                        Label("Queued · Claude reads it at its next step", systemImage: "clock")
+                            .font(.system(size: 10.5)).foregroundStyle(Theme.faint)
+                    } else if entry.queued == true {
+                        Text("Sent while Claude worked").font(.system(size: 10.5)).foregroundStyle(Theme.faint)
+                    }
                     if let pictures = images[entry.id] { ChatImageGallery(images: pictures, alignment: .trailing, open: open) }
                     if !entry.text.isEmpty {
                         Text(entry.text)
@@ -351,8 +494,11 @@ private struct ChatEntryRow: View {
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.vertical, 7).padding(.horizontal, 11)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(Theme.accent.opacity(0.18)))
-                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.accent.opacity(0.3)))
+                            .background(RoundedRectangle(cornerRadius: 10)
+                                .fill(Theme.accent.opacity(entry.pending == true ? 0.07 : 0.18)))
+                            .overlay(RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(Theme.accent.opacity(0.3),
+                                              style: StrokeStyle(lineWidth: 1, dash: entry.pending == true ? [4, 3] : [])))
                     }
                 }
             }
@@ -369,6 +515,15 @@ private struct ChatEntryRow: View {
                          open: open)
         case .result:
             EmptyView()
+        case .note where entry.tool == "turn":
+            // "Worked for 2m 4s · done 9:30 AM", as the terminal prints after each turn.
+            HStack(spacing: 6) {
+                Image(systemName: "asterisk").font(.system(size: 9, weight: .bold))
+                Text(entry.text + (entry.date.map { " · done " + $0.formatted(date: .omitted, time: .shortened) } ?? ""))
+            }
+            .font(.system(size: 11.5))
+            .foregroundStyle(Theme.faint)
+            .frame(maxWidth: .infinity, alignment: .leading)
         case .note:
             Text(entry.text)
                 .font(.system(size: 11.5, weight: .medium))
@@ -718,5 +873,30 @@ private struct ChatImageViewer: View {
     private func copy() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([image])
+    }
+}
+
+private struct ChatCommandRow: View {
+    let command: RemoteCommand
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text("/" + command.name)
+                    .font(Theme.monoSmall).foregroundStyle(Theme.fg)
+                    .lineLimit(1)
+                    .frame(width: 170, alignment: .leading)
+                Text(command.detail).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 5).padding(.horizontal, 8)
+            .hoverRow(hovering, selected: selected)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }

@@ -18,6 +18,7 @@ struct AgentTilesApp: App {
         SessionBrain.install(on: store)         // Sources/Services (local digest of every session in every account)
         ClaudeHooksConnection.install(on: store) // Sources/Services (Claude Code hooks for each profile's account)
         RemoteServer.install(on: store)         // Sources/Services (server for the iPhone app, when on)
+        PromptQueue.install(on: store)          // Sources/Services (chat messages held until a turn ends)
         _store = State(initialValue: store)
     }
 

@@ -102,6 +102,10 @@ struct RemoteAgent: Codable, Equatable, Identifiable, Sendable {
     var turnEndedAt: Date?
     /// While working: the last line of terminal output, e.g. "Reading Sources/App.swift".
     var activity: String?
+    /// Claude Code's suggested next prompt, greyed out in its empty prompt box after a turn.
+    var suggestion: String?
+    /// Messages held on the Mac until the current turn ends (`queuePrompt`), oldest first.
+    var waiting: [String]?
 
     struct Request: Codable, Equatable, Sendable {
         /// Questions are answered on the Mac; permissions can be answered here.
@@ -156,6 +160,11 @@ struct RemoteEntry: Codable, Equatable, Identifiable, Sendable {
     /// subagent is done. Its `.user` entries are its task, then messages passed on to it.
     var subagent: String?
     var finished: Bool?
+    /// A `.user` message sent while Claude was working. With `pending` it's still in Claude Code's queue, not read
+    /// yet; once Claude reads it, the same id comes again as an empty `.note` (hide it) and the message itself
+    /// follows as a plain `.user` entry with `queued` set.
+    var queued: Bool?
+    var pending: Bool?
 
     init(id: String, kind: Kind, text: String, tool: String? = nil, date: Date? = nil, detail: String? = nil,
          detailKind: DetailKind? = nil, parentID: String? = nil, isError: Bool? = nil, model: String? = nil,
@@ -192,6 +201,11 @@ enum RemoteAction: Codable, Sendable {
     case sendFiles(agentID: UUID, text: String, files: [RemoteFile])
     /// Esc: stops the current turn, like pressing Esc in the terminal.
     case interrupt(agentID: UUID)
+    /// Held on the Mac and sent when the current turn ends (`RemoteAgent.waiting`), instead of right away.
+    case queuePrompt(agentID: UUID, text: String)
+    /// A held message (`waiting` index): sent right away, or dropped.
+    case sendWaitingNow(agentID: UUID, index: Int)
+    case dropWaiting(agentID: UUID, index: Int)
     /// Streams this agent's conversation (`RemoteMessage.transcript`); nil stops.
     case watch(agentID: UUID?)
     /// Mirrors this agent's terminal (`RemoteMessage.screen`, then `output`); nil stops.
@@ -230,6 +244,29 @@ enum RemoteMessage: Codable, Sendable {
     /// This phone's own id and key, replacing the pairing code's one-time key. The phone saves them and reconnects;
     /// Forget on the Mac deletes the key, so only that phone is cut off.
     case enrolled(deviceID: String, key: String)
+    /// The slash commands the watched agent takes (built in, custom and skills), sent after `watch`.
+    case commands(agentID: UUID, commands: [RemoteCommand])
+}
+
+/// A slash command: `name` without the slash, and what it does.
+struct RemoteCommand: Codable, Equatable, Hashable, Sendable {
+    var name: String
+    var detail: String
+    /// Takes text after the name, e.g. `/compact [instructions]`.
+    var takesArgument: Bool?
+
+    /// The `/` menu's matches for what's typed (`/com` → compact, …): names that start with it, then ones that
+    /// contain it.
+    static func matches(_ draft: String, in commands: [RemoteCommand], limit: Int = 60) -> [RemoteCommand] {
+        guard draft.hasPrefix("/"), !draft.contains(" "), !draft.contains("\n") else { return [] }
+        let query = draft.dropFirst().lowercased()
+        if query.isEmpty { return Array(commands.prefix(limit)) }
+        let starts = commands.filter { $0.name.lowercased().hasPrefix(query) }
+        let contains = commands.filter {
+            !$0.name.lowercased().hasPrefix(query) && $0.name.lowercased().contains(query)
+        }
+        return Array((starts + contains).prefix(limit))
+    }
 }
 
 enum RemoteCoding {

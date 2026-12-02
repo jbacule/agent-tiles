@@ -19,9 +19,118 @@ struct RemoteTranscript {
     /// The entry of the tool call `useID`, e.g. the `Agent` call a subagent belongs to.
     func toolEntryID(_ useID: String) -> String? { tools[useID]?.entry }
 
+    /// Skills the session can run as slash commands (name, description), from its latest `skill_listing`.
+    private(set) var skills: [(name: String, detail: String)] = []
+    /// Messages waiting in Claude Code's queue: entry id and text, oldest first.
+    private var pending: [(id: String, text: String)] = []
+    private var pendingCount = 0
+
     mutating func entries(from line: Data) -> [RemoteEntry] {
         guard let obj = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
-              let type = obj["type"] as? String, type == "user" || type == "assistant",
+              let type = obj["type"] as? String else { return [] }
+        switch type {
+        case "user", "assistant": return messageEntries(obj, type: type)
+        case "attachment": return attachmentEntries(obj)
+        case "queue-operation": return queueEntries(obj)
+        case "system": return systemEntries(obj)
+        default: return []
+        }
+    }
+
+    // MARK: Queue, turns and skills
+
+    private static func date(_ obj: [String: Any]) -> Date? {
+        (obj["timestamp"] as? String).flatMap { try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) }
+    }
+
+    /// A message you typed while Claude worked, once Claude read it; and the session's skills.
+    private mutating func attachmentEntries(_ obj: [String: Any]) -> [RemoteEntry] {
+        guard includeSidechain || obj["isSidechain"] as? Bool != true,
+              let attachment = obj["attachment"] as? [String: Any] else { return [] }
+        switch attachment["type"] as? String {
+        case "queued_command":
+            guard (attachment["origin"] as? [String: Any])?["kind"] as? String == "human",
+                  let prompt = attachment["prompt"] as? String,
+                  var entry = Self.userEntry(prompt, id: obj["uuid"] as? String ?? UUID().uuidString, date: Self.date(obj))
+            else { return [] }
+            entry.queued = true
+            return dropPending(prompt) + [entry]
+        case "skill_listing":
+            if let content = attachment["content"] as? String { skills = Self.parseSkills(content) }
+            return []
+        default:
+            return []
+        }
+    }
+
+    /// Claude Code's queue: a message typed while Claude works waits there until Claude reads it.
+    private mutating func queueEntries(_ obj: [String: Any]) -> [RemoteEntry] {
+        guard !includeSidechain else { return [] }
+        let text = (obj["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch obj["operation"] as? String {
+        case "enqueue":
+            // Only your messages: subagent reports and task notifications arrive tagged.
+            guard let text, !text.isEmpty, !text.hasPrefix("<") else { return [] }
+            pendingCount += 1
+            let id = "pending-\(pendingCount)"
+            pending.append((id, text))
+            var entry = RemoteEntry(id: id, kind: .user, text: Self.clip(text, Self.maxText), date: Self.date(obj))
+            entry.queued = true
+            entry.pending = true
+            return [entry]
+        case "remove", "dequeue":
+            if let text { return dropPending(text) }
+            guard !pending.isEmpty else { return [] }
+            return [Self.hidden(pending.removeFirst().id)]
+        default:
+            return []
+        }
+    }
+
+    private mutating func dropPending(_ raw: String) -> [RemoteEntry] {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let i = pending.firstIndex(where: { $0.text == text }) else { return [] }
+        return [Self.hidden(pending.remove(at: i).id)]
+    }
+
+    /// Replaces a pending entry: shown nowhere.
+    private static func hidden(_ id: String) -> RemoteEntry {
+        RemoteEntry(id: id, kind: .note, text: "")
+    }
+
+    /// "Worked for 2m 4s" at the end of each turn (the terminal's "Cooked for 2m 4s · done 9:30 AM"); the
+    /// entry's date is when it ended.
+    private func systemEntries(_ obj: [String: Any]) -> [RemoteEntry] {
+        guard !includeSidechain, obj["subtype"] as? String == "turn_duration",
+              let ms = (obj["durationMs"] as? NSNumber)?.doubleValue else { return [] }
+        return [RemoteEntry(id: obj["uuid"] as? String ?? UUID().uuidString, kind: .note,
+                            text: "Worked for " + Self.duration(ms / 1000), tool: "turn", date: Self.date(obj))]
+    }
+
+    /// "8s", "2m 4s", "1h 4m".
+    static func duration(_ seconds: Double) -> String {
+        let s = max(0, Int(seconds.rounded()))
+        if s < 60 { return "\(s)s" }
+        if s < 3600 { return s % 60 == 0 ? "\(s / 60)m" : "\(s / 60)m \(s % 60)s" }
+        return "\(s / 3600)h \(s % 3600 / 60)m"
+    }
+
+    /// `- name: description` lines (descriptions can run on); a name may be `plugin:skill`.
+    private static func parseSkills(_ content: String) -> [(name: String, detail: String)] {
+        content.split(separator: "\n").compactMap { line in
+            guard line.hasPrefix("- "), let colon = line.firstIndex(of: ":") else { return nil }
+            let name = line[line.index(line.startIndex, offsetBy: 2)..<colon].trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty, !name.contains(" ") else { return nil }
+            var detail = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            if let end = detail.range(of: ". ") { detail = String(detail[..<end.lowerBound]) + "." }
+            return (name, clip(detail, 140))
+        }
+    }
+
+    // MARK: Messages
+
+    private mutating func messageEntries(_ obj: [String: Any], type: String) -> [RemoteEntry] {
+        guard
               includeSidechain || obj["isSidechain"] as? Bool != true,
               let message = obj["message"] as? [String: Any] else { return [] }
         let uuid = obj["uuid"] as? String ?? UUID().uuidString
@@ -42,6 +151,8 @@ struct RemoteTranscript {
             case ("user", "text"):
                 guard obj["isMeta"] as? Bool != true, let text = block["text"] as? String,
                       let entry = Self.userEntry(text, id: id, date: date) else { continue }
+                // A queued message Claude takes at the end of a turn arrives as a plain prompt.
+                out += dropPending(text)
                 out.append(entry)
             case ("user", "image"):
                 if let data = Self.imageData(block) { userImages.append(data) }

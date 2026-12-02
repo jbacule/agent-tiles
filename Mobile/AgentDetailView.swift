@@ -210,7 +210,9 @@ struct AgentDetailView: View {
                                                by: { $0.subagent! })
                         let finished = Dictionary(entries.compactMap { e in e.subagent.flatMap { s in e.finished.map { (s, $0) } } },
                                                   uniquingKeysWith: { _, last in last })
-                        ForEach(entries.filter { $0.kind != .result && $0.subagent == nil }) { entry in
+                        // Messages still in Claude Code's queue go last, under the live row.
+                        ForEach(entries.filter { $0.kind != .result && $0.subagent == nil && $0.pending != true
+                                                 && !($0.kind == .note && $0.text.isEmpty) }) { entry in
                             EntryView(entry: entry, result: results[entry.id],
                                       running: agent.state == .working && entry.id == lastTool && results[entry.id] == nil,
                                       steps: steps[entry.id], finished: finished[entry.id], agentWorking: agent.state == .working,
@@ -225,6 +227,7 @@ struct AgentDetailView: View {
                         .frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     if agent.state == .working { LiveRow(agent: agent) }
+                    ForEach(entries?.filter { $0.pending == true } ?? []) { EntryView(entry: $0) }
                     Color.clear.frame(height: 1).id(Self.bottomID)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 14)
@@ -311,7 +314,27 @@ struct AgentDetailView: View {
     private func composer(_ agent: RemoteAgent) -> some View {
         let empty = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty
         let working = agent.state == .working
+        let suggestion = prompt.isEmpty && !working ? agent.suggestion : nil
+        let matches = RemoteCommand.matches(prompt, in: client.commands[agent.id] ?? [], limit: 30)
         return VStack(alignment: .leading, spacing: 6) {
+            if !matches.isEmpty { commandMenu(matches, agent: agent) }
+            if let waiting = agent.waiting, !waiting.isEmpty { waitingList(waiting, agent: agent) }
+            if let suggestion {
+                Button { prompt = suggestion } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.accent)
+                        Text(suggestion).font(.system(size: 13.5)).foregroundStyle(Theme.muted).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Theme.raise))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line2))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Suggested prompt: \(suggestion). Tap to edit.")
+            }
             if !attachments.isEmpty { AttachmentStrip(attachments: $attachments, firstImageNumber: nextImageNumber) }
             HStack(alignment: .bottom, spacing: 8) {
                 Menu {
@@ -325,7 +348,8 @@ struct AgentDetailView: View {
                         .background(Circle().fill(Theme.raise))
                 }
                 .accessibilityLabel("Attach")
-                TextField(working ? "Queue a message for Claude…" : "Message Claude…", text: $prompt, axis: .vertical)
+                TextField(working ? "Message Claude while it works…" : "Message Claude, or / for commands…",
+                          text: $prompt, axis: .vertical)
                     .lineLimit(1...6)
                     .font(.system(size: 15.5))
                     .foregroundStyle(Theme.fg)
@@ -339,11 +363,19 @@ struct AgentDetailView: View {
                         run(.interrupt(agentID: agent.id))
                     }
                 } else {
-                    roundButton("arrow.up", label: "Send", fill: empty ? Theme.raise : Theme.accent,
-                                ink: empty ? Theme.faint : Theme.accentInk) {
+                    if working && attachments.isEmpty {
+                        roundButton("clock", label: "Send after This Turn", fill: Theme.raise, ink: Theme.muted) {
+                            let text = prompt
+                            run(.queuePrompt(agentID: agent.id, text: text)) { prompt = "" }
+                        }
+                    }
+                    let ready = !empty || suggestion != nil
+                    roundButton("arrow.up", label: working ? "Send Now" : "Send", fill: ready ? Theme.accent : Theme.raise,
+                                ink: ready ? Theme.accentInk : Theme.faint) {
+                        if empty, let suggestion { prompt = suggestion }
                         send(to: agent)
                     }
-                    .disabled(empty)
+                    .disabled(!ready)
                 }
             }
         }
@@ -357,6 +389,63 @@ struct AgentDetailView: View {
                 case .success(let item): add(item)
                 case .failure(let e): error = e.message
                 }
+            }
+        }
+    }
+
+    /// The `/` menu: tap a command to send it, or to fill it in when it takes text.
+    private func commandMenu(_ list: [RemoteCommand], agent: RemoteAgent) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(list, id: \.name) { command in
+                    Button {
+                        if command.takesArgument == true && prompt.lowercased() != "/\(command.name)" {
+                            prompt = "/\(command.name) "
+                        } else {
+                            prompt = "/\(command.name)"
+                            send(to: agent)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("/" + command.name).font(Theme.monoSmall).foregroundStyle(Theme.fg)
+                            Text(command.detail).font(.system(size: 12.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .frame(maxHeight: 230)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.pane))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
+    }
+
+    /// Messages held on the Mac until Claude's turn ends: send one now, or drop it.
+    private func waitingList(_ items: [String], agent: RemoteAgent) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, text in
+                HStack(spacing: 10) {
+                    Image(systemName: "clock").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(text).font(.system(size: 14)).foregroundStyle(Theme.fg).lineLimit(2)
+                        Text("Sends when Claude finishes this turn").font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+                    }
+                    Spacer(minLength: 4)
+                    Button("Send Now") { run(.sendWaitingNow(agentID: agent.id, index: index)) }
+                        .buttonStyle(TileButtonStyle(compact: true))
+                    Button { run(.dropWaiting(agentID: agent.id, index: index)) } label: {
+                        Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted)
+                            .frame(width: 30, height: 30)
+                    }
+                    .accessibilityLabel("Don't Send")
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Theme.pane))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
             }
         }
     }
@@ -451,12 +540,21 @@ struct EntryView: View {
             HStack {
                 Spacer(minLength: 48)
                 VStack(alignment: .trailing, spacing: 6) {
+                    if entry.pending == true {
+                        Label("Queued · Claude reads it at its next step", systemImage: "clock")
+                            .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+                    } else if entry.queued == true {
+                        Text("Sent while Claude worked").font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+                    }
                     if let images = entry.images { ImageGallery(images: images, alignment: .trailing) }
                     if !entry.text.isEmpty {
                         ProseText(text: entry.text)
                             .padding(.horizontal, 14).padding(.vertical, 10)
-                            .background(RoundedRectangle(cornerRadius: 16).fill(Theme.accent.opacity(0.22)))
-                            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.accent.opacity(0.35)))
+                            .background(RoundedRectangle(cornerRadius: 16)
+                                .fill(Theme.accent.opacity(entry.pending == true ? 0.08 : 0.22)))
+                            .overlay(RoundedRectangle(cornerRadius: 16)
+                                .strokeBorder(Theme.accent.opacity(0.35),
+                                              style: StrokeStyle(lineWidth: 1, dash: entry.pending == true ? [4, 3] : [])))
                     }
                 }
             }
@@ -472,6 +570,17 @@ struct EntryView: View {
         case .tool:
             ToolCard(entry: entry, result: result, running: running, icon: Self.icon(entry.tool))
         case .result:
+            EmptyView()
+        case .note where entry.tool == "turn":
+            // "Worked for 2m 4s · done 9:30 AM", as the terminal prints after each turn.
+            HStack(spacing: 6) {
+                Image(systemName: "asterisk").font(.system(size: 10, weight: .bold))
+                Text(entry.text + (entry.date.map { " · done " + $0.formatted(date: .omitted, time: .shortened) } ?? ""))
+            }
+            .font(.system(size: 12.5))
+            .foregroundStyle(Theme.faint)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        case .note where entry.text.isEmpty:
             EmptyView()
         case .note:
             Text(entry.text)

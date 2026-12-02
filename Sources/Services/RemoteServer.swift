@@ -376,6 +376,21 @@ final class RemoteServer {
             return sendPrompt(text, to: agentID, store: store)
         case .sendFiles(let agentID, let text, let files):
             return sendFiles(files, text: text, to: agentID, store: store)
+        case .queuePrompt(let agentID, let text):
+            guard let t = store.terminals[agentID], t.isAgent else { return "That agent has stopped." }
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "The prompt is empty." }
+            PromptQueue.shared.add(text, to: t.id)
+            pushIfChanged()
+            return nil
+        case .sendWaitingNow(let agentID, let index):
+            guard store.terminals[agentID]?.isAgent == true else { return "That agent has stopped." }
+            PromptQueue.shared.sendNow(index, of: agentID)
+            pushIfChanged()
+            return nil
+        case .dropWaiting(let agentID, let index):
+            PromptQueue.shared.remove(index, of: agentID)
+            pushIfChanged()
+            return nil
         case .interrupt(let agentID):
             guard let t = store.terminals[agentID], t.isAgent else { return "That agent has stopped." }
             guard t.state == .working else { return "The agent isn't working on anything." }
@@ -398,6 +413,7 @@ final class RemoteServer {
             client.watching = agentID
             client.tail = ConversationTail()
             client.sentEmpty = false
+            client.sentSkills = -1
             if agentID != nil { pushTranscript(to: client) }
             return nil
         case .stop(let agentID):
@@ -467,6 +483,13 @@ final class RemoteServer {
         case .entries(let entries, let reset):
             client.sentEmpty = true
             send(.transcript(agentID: agentID, entries: entries, reset: reset), to: client)
+        }
+        // The `/` menu: once the first read is done, and again when the session's skills change.
+        if let t, let project = store.project(t.projectID), client.sentSkills != client.tail.skills.count {
+            client.sentSkills = client.tail.skills.count
+            let commands = SlashCommands.list(account: store.claudeDirectory(forProject: project),
+                                              project: t.workingDirectory, skills: client.tail.skills)
+            send(.commands(agentID: agentID, commands: commands), to: client)
         }
     }
 
@@ -563,7 +586,10 @@ final class RemoteServer {
                                inWorktree: inWorktree, state: state, request: request,
                                inBackground: store.isBackground(t.id), updatedAt: t.updatedAt,
                                turnStartedAt: t.turnStartedAt, turnEndedAt: t.turnEndedAt,
-                               activity: Self.activity(t))
+                               activity: Self.activity(t),
+                               suggestion: t.state == .done || t.state == .idle
+                                   ? TerminalLayer.backend?.emulator(t.id).flatMap(PromptSuggestion.read) : nil,
+                               waiting: Self.waiting(t.id))
         }
         return RemoteSnapshot(macName: Host.current().localizedName ?? "Mac", profiles: profiles,
                               projects: projects, agents: agents, addresses: currentAddresses(),
@@ -571,6 +597,11 @@ final class RemoteServer {
     }
 
     /// The working agent's last output line, minus the echo of a prompt it was just sent ("> …").
+    private static func waiting(_ id: UUID) -> [String]? {
+        let list = PromptQueue.shared.waiting(id).map(\.text)
+        return list.isEmpty ? nil : list
+    }
+
     private static func activity(_ t: TerminalSession) -> String? {
         guard t.state == .working, !t.lastActivity.isEmpty, !t.lastActivity.hasPrefix(">") else { return nil }
         return t.lastActivity
@@ -595,6 +626,8 @@ final class RemoteServer {
         var tail = ConversationTail()
         /// An empty reset was sent while the agent had no transcript yet.
         var sentEmpty = false
+        /// How many skills the last `/` menu sent had (-1: none sent yet).
+        var sentSkills = -1
         /// The agent whose terminal this phone mirrors, the size it was drawn at, and output not sent yet.
         var mirroring: UUID?
         var mirrorShape: MirrorShape?

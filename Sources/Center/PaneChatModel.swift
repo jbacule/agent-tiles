@@ -17,6 +17,10 @@ final class PaneChatModel {
     /// What's typed in the message box, and files to send with it. Kept while the pane flips to Terminal and back.
     var draft = ""
     var attachments: [URL] = []
+    /// Claude Code's suggested next prompt, while its prompt box is empty.
+    private(set) var suggestion: String?
+    /// What the `/` menu offers.
+    private(set) var commands: [RemoteCommand] = SlashCommands.builtIn
 
     @ObservationIgnored private var viewers = 0
     @ObservationIgnored private var timer: Timer?
@@ -72,11 +76,16 @@ final class PaneChatModel {
 
     private func poll(_ store: AppStore) {
         guard !reading, let t = store.terminals[terminalID] else { return }
+        // Only offered while Claude waits for a prompt; the box shows it greyed out, as the terminal does.
+        let suggested = t.state == .working || t.state == .needsYou ? nil
+            : TerminalLayer.backend?.emulator(terminalID).flatMap(PromptSuggestion.read)
+        if suggested != suggestion { suggestion = suggested }
         let sessionID = t.claudeSessionID
         let directory = store.project(t.projectID).map { store.claudeDirectory(forProject: $0) }
+        let project = t.workingDirectory
         reading = true
         reader.queue.async { [reader] in
-            let result = reader.poll(sessionID: sessionID, directory: directory)
+            let result = reader.poll(sessionID: sessionID, directory: directory, project: project)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self.apply(result) }
             }
@@ -94,7 +103,8 @@ final class PaneChatModel {
             }
         case .unchanged:
             if entries == nil { entries = [] }
-        case .entries(let new, let pictures, let reset):
+        case .entries(let new, let pictures, let reset, let commands):
+            if let commands { self.commands = commands }
             var list = reset ? [] : (entries ?? [])
             ConversationTail.merge(new, into: &list)
             if reset { images = [:] }
@@ -116,29 +126,30 @@ final class PaneChatModel {
         return nil
     }
 
-    /// Types the files' paths (as a drop on the terminal would), then the text, then Return, into the terminal.
-    /// While Claude works, Claude Code queues the message for after the current turn.
-    func send(store: AppStore) {
-        guard let t = store.terminals[terminalID], blockedReason(t) == nil,
-              let backend = TerminalLayer.backend else { return }
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\r", with: "")
+    /// Types the message into the terminal now (`TerminalPrompt`). While Claude works, Claude Code queues it and
+    /// Claude reads it at its next step. With an empty box, the suggested prompt is sent, as Return does in the
+    /// terminal. With `afterTurn`, it's held until the turn ends (`PromptQueue`).
+    func send(store: AppStore, afterTurn: Bool = false) {
+        guard let t = store.terminals[terminalID], blockedReason(t) == nil else { return }
+        var text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let files = attachments
+        if text.isEmpty, files.isEmpty, t.state != .working, let suggestion { text = suggestion }
         guard !text.isEmpty || !files.isEmpty else { return }
         draft = ""
         attachments = []
-        let id = terminalID
-        func typeText() {
-            if !text.isEmpty { backend.paste(text, to: id) }
-            // Return on its own: Return inside the same burst is taken as a new line.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { backend.send("\r", to: id) }
-        }
-        if files.isEmpty {
-            typeText()
+        suggestion = nil
+        if afterTurn {
+            PromptQueue.shared.add(text, files: files, to: terminalID)
         } else {
-            backend.paste(files.map { TerminalFileDrop.escape($0.path) }.joined(separator: " ") + " ", to: id)
-            // Claude turns each image path into an attachment as it arrives; give it a moment.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { typeText() }
+            TerminalPrompt.send(text, files: files, to: terminalID)
         }
+    }
+
+    /// Tab in an empty box: the suggestion becomes the draft, to edit before sending.
+    func acceptSuggestion() -> Bool {
+        guard draft.isEmpty, let suggestion else { return false }
+        draft = suggestion
+        return true
     }
 
     /// Attaches what ⌘V would paste when it's files (copied in Finder) or a picture (a screenshot, an image copied
@@ -178,18 +189,28 @@ final class PaneChatModel {
         let queue = DispatchQueue(label: "PaneChatModel.reader", qos: .userInitiated)
         private var tail = ConversationTail()
 
+        private var skillCount = -1
+        private var commandsRead = Date.distantPast
+
         enum Result {
             case missing, unchanged
-            case entries([RemoteEntry], images: [String: [NSImage]], reset: Bool)
+            case entries([RemoteEntry], images: [String: [NSImage]], reset: Bool, commands: [RemoteCommand]?)
         }
 
-        func poll(sessionID: String?, directory: URL?) -> Result {
+        func poll(sessionID: String?, directory: URL?, project: String) -> Result {
             let poll = tail.poll(sessionID: sessionID) { id in
                 directory.flatMap { SessionRename.transcript(sessionID: id, accountDirectory: $0) }
             }
+            // The command list: when the session's skills change, and every half minute for edited command files.
+            var commands: [RemoteCommand]?
+            if let directory, tail.skills.count != skillCount || commandsRead.timeIntervalSinceNow < -30 {
+                skillCount = tail.skills.count
+                commandsRead = .now
+                commands = SlashCommands.list(account: directory, project: project, skills: tail.skills)
+            }
             switch poll {
-            case .missing: return .missing
-            case .unchanged: return .unchanged
+            case .missing: return commands.map { .entries([], images: [:], reset: false, commands: $0) } ?? .missing
+            case .unchanged: return commands.map { .entries([], images: [:], reset: false, commands: $0) } ?? .unchanged
             case .entries(var entries, let reset):
                 var images: [String: [NSImage]] = [:]
                 for i in entries.indices {
@@ -198,7 +219,7 @@ final class PaneChatModel {
                     if !decoded.isEmpty { images[entries[i].id] = decoded }
                     entries[i].images = nil
                 }
-                return .entries(entries, images: images, reset: reset)
+                return .entries(entries, images: images, reset: reset, commands: commands)
             }
         }
     }

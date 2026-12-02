@@ -16,6 +16,9 @@ struct ConversationTail {
         case entries([RemoteEntry], reset: Bool)
     }
 
+    /// The session's skills, from its transcript (for the `/` menu).
+    var skills: [(name: String, detail: String)] { parser.skills }
+
     private var follower: RemoteTranscriptFollower?
     private var parser = RemoteTranscript()
     private var subagents: [String: SubagentFollower] = [:]
