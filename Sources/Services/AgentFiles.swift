@@ -140,3 +140,51 @@ enum AgentFileThumbnails {
         "\(file.url.path)|\(file.modified.timeIntervalSince1970)" as NSString
     }
 }
+
+/// Rules the Files tab and the MCP tools share.
+extension AgentFiles {
+    /// Folders changed this recently are left out of Clean Up: their session may still be running in another app.
+    static let recentWindow: TimeInterval = 3600
+
+    func isRunning(_ folder: AgentFileFolder, store: AppStore) -> Bool {
+        folder.sessionID.map { store.terminal(forClaudeSession: $0) != nil } ?? false
+    }
+
+    /// Finished folders, empty ones included: no agent running in them and nothing changed in the last hour.
+    func cleanable(store: AppStore) -> [AgentFileFolder] {
+        let cutoff = Date().addingTimeInterval(-Self.recentWindow)
+        return folders.filter { !isRunning($0, store: store) && $0.modified < cutoff }
+    }
+
+    /// The project a session folder belongs to (worktrees count as their project), or the folder's own path.
+    func projectName(_ folder: AgentFileFolder, store: AppStore) -> String {
+        guard let encoded = folder.projectFolder else { return "Attachments" }
+        if let project = store.projects.first(where: {
+            encoded == Project.encodedClaudePath($0.path) || encoded.hasPrefix($0.worktreeTranscriptPrefix)
+        }) {
+            return project.name
+        }
+        let home = Project.encodedClaudePath(FileManager.default.homeDirectoryForCurrentUser.path)
+        if encoded == home { return "~" }
+        return encoded.hasPrefix(home + "-") ? String(encoded.dropFirst(home.count + 1)) : encoded
+    }
+
+    func title(_ folder: AgentFileFolder, store: AppStore) -> String {
+        guard let id = folder.sessionID else { return folder.modified.formatted(date: .abbreviated, time: .shortened) }
+        if let session = store.sessions.first(where: { $0.id == id }) { return session.title }
+        if let terminal = store.terminal(forClaudeSession: id) { return terminal.title }
+        return "Session \(id.prefix(8))"
+    }
+
+    /// The listed folder or file at `path`, so nothing outside the agents' temp folders can be trashed.
+    func item(at path: String) -> (folder: AgentFileFolder, file: AgentFile?)? {
+        let target = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath().path
+        for folder in folders {
+            if folder.url.standardizedFileURL.resolvingSymlinksInPath().path == target { return (folder, nil) }
+            if let file = folder.files.first(where: { $0.url.standardizedFileURL.resolvingSymlinksInPath().path == target }) {
+                return (folder, file)
+            }
+        }
+        return nil
+    }
+}

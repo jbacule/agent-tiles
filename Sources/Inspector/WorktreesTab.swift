@@ -92,6 +92,45 @@ final class WorktreeList {
         }.value
     }
 
+    /// Which worktrees a bulk removal takes. Both skip uncommitted changes and open terminals.
+    enum Bulk: String, CaseIterable {
+        /// No uncommitted changes and no open terminal.
+        case clean
+        /// Clean, and its commits are already on the main branch.
+        case merged
+    }
+
+    func candidates(_ bulk: Bulk, store: AppStore) -> [WorktreeInfo] {
+        worktrees.filter { w in
+            guard !w.hasChanges, store.terminals(inWorktree: w.path).isEmpty,
+                  store.projects.contains(where: { $0.path == w.projectPath }) else { return false }
+            if bulk == .merged, case .merged = w.merge { return true }
+            return bulk == .clean
+        }
+    }
+
+    /// Removes each one after checking again that it is still clean. Returns a line per worktree that wasn't removed.
+    func remove(_ items: [WorktreeInfo], store: AppStore) async -> (removed: [String], errors: [String]) {
+        var removed: [String] = [], errors: [String] = []
+        for w in items {
+            guard let project = store.projects.first(where: { $0.path == w.projectPath }) else {
+                errors.append("\(w.name): its project was removed.")
+                continue
+            }
+            let r = await store.prepareWorktreeRemoval(w.path, projectID: project.id)
+            guard !r.hasChanges, r.openTerminals == 0 else {
+                errors.append("\(w.name): changed since the list was made.")
+                continue
+            }
+            switch await store.removeWorktree(r) {
+            case .success: removed.append(w.path)
+            case .failure(let f): errors.append("\(w.name): \(f.message)")
+            }
+        }
+        await refresh(projectPaths: store.projects.map(\.path))
+        return (removed, errors)
+    }
+
     nonisolated private static func folders(in folder: String) -> [(String, Date)] {
         let url = URL(fileURLWithPath: folder, isDirectory: true)
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .contentModificationDateKey]
@@ -109,7 +148,7 @@ final class WorktreeList {
 struct WorktreesTab: View {
     @Environment(AppStore.self) private var store
     @State private var removal: WorktreeRemoval?
-    @State private var confirmingBulk = false
+    @State private var confirmingBulk: WorktreeList.Bulk?
     @State private var bulkErrors: String?
     @State private var now = Date()
     private let model = WorktreeList.shared
@@ -118,18 +157,23 @@ struct WorktreesTab: View {
         let groups = Dictionary(grouping: model.worktrees, by: \.projectPath)
             .map { ($0.key, $0.value) }
             .sorted { projectName($0.0).localizedCaseInsensitiveCompare(projectName($1.0)) == .orderedAscending }
-        let clean = cleanWorktrees
+        let clean = model.candidates(.clean, store: store)
+        let merged = model.candidates(.merged, store: store)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text("\(model.worktrees.count) \(model.worktrees.count == 1 ? "worktree" : "worktrees") · \(totalText)")
                     .font(Theme.monoSmall).foregroundStyle(Theme.muted)
                 Spacer()
-                Button("Remove Clean") { confirmingBulk = true }
-                    .buttonStyle(TileButtonStyle())
-                    .disabled(clean.isEmpty)
-                    .opacity(clean.isEmpty ? 0.5 : 1)
-                    .help(clean.isEmpty ? "No worktree is free of changes and open terminals"
-                                        : "Remove worktrees with no uncommitted changes and no open terminals")
+            }
+            .padding(.horizontal, 12).padding(.bottom, 6)
+            HStack(spacing: 6) {
+                bulkButton(.merged, "Remove Merged", count: merged.count,
+                           help: merged.isEmpty ? "No clean worktree is merged into main yet"
+                                                : "Remove worktrees whose commits are on main (no uncommitted changes, no open terminals)")
+                bulkButton(.clean, "Remove Clean", count: clean.count,
+                           help: clean.isEmpty ? "No worktree is free of changes and open terminals"
+                                               : "Remove worktrees with no uncommitted changes and no open terminals, merged or not")
+                Spacer()
             }
             .padding(.horizontal, 12).padding(.bottom, 10)
             Rectangle().fill(Theme.line).frame(height: 1)
@@ -165,13 +209,18 @@ struct WorktreesTab: View {
             }
         }
         .worktreeRemovalDialog($removal) { Task { await refresh() } }
-        .confirmationDialog("Remove \(clean.count) clean \(clean.count == 1 ? "worktree" : "worktrees")?",
-                            isPresented: $confirmingBulk) {
-            Button("Remove \(clean.count == 1 ? "Worktree" : "Worktrees")", role: .destructive) { removeAll(clean) }
+        .confirmationDialog(bulkTitle(clean: clean, merged: merged),
+                            isPresented: Binding(get: { confirmingBulk != nil }, set: { if !$0 { confirmingBulk = nil } }),
+                            presenting: confirmingBulk) { bulk in
+            let items = bulk == .merged ? merged : clean
+            Button("Remove \(items.count == 1 ? "Worktree" : "Worktrees")", role: .destructive) { removeAll(items) }
             Button("Cancel", role: .cancel) {}
-        } message: {
-            Text((clean.map(\.name).prefix(8).joined(separator: ", ") + (clean.count > 8 ? "…" : ""))
-                 + ". Frees about \(sizeText(clean)). None has uncommitted changes or an open terminal. Their branches and commits are kept.")
+        } message: { bulk in
+            let items = bulk == .merged ? merged : clean
+            Text((items.map(\.name).prefix(8).joined(separator: ", ") + (items.count > 8 ? "…" : ""))
+                 + ". Frees about \(sizeText(items)). None has uncommitted changes or an open terminal. "
+                 + (bulk == .merged ? "Their commits are already on main, and their branches are kept."
+                                    : "Their branches and commits are kept, merged or not."))
         }
         .alert("Some worktrees weren’t removed",
                isPresented: Binding(get: { bulkErrors != nil }, set: { if !$0 { bulkErrors = nil } })) {
@@ -192,8 +241,20 @@ struct WorktreesTab: View {
         FilesTab.bytes(worktrees.reduce(0) { $0 + (model.sizes[$1.path] ?? 0) })
     }
 
-    private var cleanWorktrees: [WorktreeInfo] {
-        model.worktrees.filter { !$0.hasChanges && store.terminals(inWorktree: $0.path).isEmpty && project($0.projectPath) != nil }
+    private func bulkButton(_ bulk: WorktreeList.Bulk, _ title: String, count: Int, help: String) -> some View {
+        Button(count > 0 ? "\(title) (\(count))" : title) { confirmingBulk = bulk }
+            .buttonStyle(TileButtonStyle())
+            .disabled(count == 0)
+            .opacity(count == 0 ? 0.5 : 1)
+            .help(help)
+    }
+
+    private func bulkTitle(clean: [WorktreeInfo], merged: [WorktreeInfo]) -> String {
+        switch confirmingBulk {
+        case .merged: "Remove \(merged.count) merged \(merged.count == 1 ? "worktree" : "worktrees")?"
+        case .clean: "Remove \(clean.count) clean \(clean.count == 1 ? "worktree" : "worktrees")?"
+        case nil: ""
+        }
     }
 
     private func refresh() async {
@@ -215,21 +276,10 @@ struct WorktreesTab: View {
         Task { removal = await store.prepareWorktreeRemoval(w.path, projectID: project.id) }
     }
 
-    /// Removes each one after checking again that it is still clean.
     private func removeAll(_ worktrees: [WorktreeInfo]) {
         Task {
-            var errors: [String] = []
-            for w in worktrees {
-                guard let project = project(w.projectPath) else { continue }
-                let r = await store.prepareWorktreeRemoval(w.path, projectID: project.id)
-                guard !r.hasChanges, r.openTerminals == 0 else {
-                    errors.append("\(w.name): changed since the list was made.")
-                    continue
-                }
-                if case .failure(let f) = await store.removeWorktree(r) { errors.append("\(w.name): \(f.message)") }
-            }
-            await refresh()
-            if !errors.isEmpty { bulkErrors = errors.joined(separator: "\n") }
+            let result = await model.remove(worktrees, store: store)
+            if !result.errors.isEmpty { bulkErrors = result.errors.joined(separator: "\n") }
         }
     }
 }

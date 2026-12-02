@@ -98,10 +98,10 @@ enum ControlTools {
                   "since": string("Only sessions active on or after this date (YYYY-MM-DD)."),
                   "limit": ["type": "integer", "description": "Maximum results (default 30, at most 200)."]],
                  readOnly: true),
-        ]
+        ] + panelDefinitions
     }
 
-    private static func tool(_ name: String, _ description: String, _ properties: [String: Any],
+    static func tool(_ name: String, _ description: String, _ properties: [String: Any],
                              required: [String] = [], readOnly: Bool = false, destructive: Bool = false) -> [String: Any] {
         [
             "name": name,
@@ -112,7 +112,7 @@ enum ControlTools {
         ]
     }
 
-    private static func string(_ description: String) -> [String: Any] {
+    static func string(_ description: String) -> [String: Any] {
         ["type": "string", "description": description]
     }
 

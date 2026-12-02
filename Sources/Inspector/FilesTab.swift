@@ -10,9 +10,6 @@ struct FilesTab: View {
     @State private var trashError: String?
     private let model = AgentFiles.shared
 
-    /// Folders changed this recently are left out of Clean Up: their session may still be running in another app.
-    private static let recentWindow: TimeInterval = 3600
-
     var body: some View {
         let folders = model.folders.filter { !visibleFiles(in: $0).isEmpty }
         let groups = Dictionary(grouping: folders, by: groupTitle)
@@ -89,37 +86,10 @@ struct FilesTab: View {
         showAll ? folder.files : folder.images
     }
 
-    /// Finished folders, empty ones included: no agent running in them and nothing changed in the last hour.
-    private var cleanableFolders: [AgentFileFolder] {
-        let cutoff = Date().addingTimeInterval(-Self.recentWindow)
-        return model.folders.filter { !isRunning($0) && $0.modified < cutoff }
-    }
-
-    private func isRunning(_ folder: AgentFileFolder) -> Bool {
-        folder.sessionID.map { store.terminal(forClaudeSession: $0) != nil } ?? false
-    }
-
-    /// The project a session folder belongs to (worktrees count as their project), or the folder's own path.
-    private func groupTitle(_ folder: AgentFileFolder) -> String {
-        guard let encoded = folder.projectFolder else { return "Attachments" }
-        if let project = store.projects.first(where: {
-            encoded == Project.encodedClaudePath($0.path) || encoded.hasPrefix($0.worktreeTranscriptPrefix)
-        }) {
-            return project.name
-        }
-        let home = Project.encodedClaudePath(FileManager.default.homeDirectoryForCurrentUser.path)
-        if encoded == home { return "~" }
-        return encoded.hasPrefix(home + "-") ? String(encoded.dropFirst(home.count + 1)) : encoded
-    }
-
-    private func folderTitle(_ folder: AgentFileFolder) -> String {
-        guard let id = folder.sessionID else {
-            return folder.modified.formatted(date: .abbreviated, time: .shortened)
-        }
-        if let session = store.sessions.first(where: { $0.id == id }) { return session.title }
-        if let terminal = store.terminal(forClaudeSession: id) { return terminal.title }
-        return "Session \(id.prefix(8))"
-    }
+    private var cleanableFolders: [AgentFileFolder] { model.cleanable(store: store) }
+    private func isRunning(_ folder: AgentFileFolder) -> Bool { model.isRunning(folder, store: store) }
+    private func groupTitle(_ folder: AgentFileFolder) -> String { model.projectName(folder, store: store) }
+    private func folderTitle(_ folder: AgentFileFolder) -> String { model.title(folder, store: store) }
 
     private func trash(_ urls: [URL]) {
         Task {

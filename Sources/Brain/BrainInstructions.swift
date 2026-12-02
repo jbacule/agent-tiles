@@ -21,6 +21,11 @@ enum BrainInstructions {
           resumable sessions. New sessions and prompts run on the project's own profile account.
         - **Organize**: `add_project` (a folder into a profile, needed before its sessions can be resumed here) and
           `create_profile` (optionally on a Claude account folder).
+        - **Clean up** (the agents panel's tabs, every profile): `clear_done_agents` (Done → idle);
+          `list_agent_files` (images attached to prompts, scratchpad files, phone uploads and pasted pictures),
+          `trash_agent_files` and `clean_up_agent_files` (to the Trash, recoverable); `list_worktrees` (branch,
+          uncommitted changes, merged into main or not, disk size), `remove_worktree` and `remove_worktrees`
+          (merged or clean, branches kept).
         - **History**: `session_overview` and `search_sessions` cover every past session in every account
           (title, first ask, files, commits, last reply). Readable digests are in `\(brainFolder)`:
           `README.md` lists projects per account, `<account>/<project>.md` has each project's sessions.
@@ -41,6 +46,9 @@ enum BrainInstructions {
           you'll do and wait for a yes, unless the user's message already asked for exactly that. Always confirm
           before `stop_session`, naming the session, even when asked in general terms ("close my idle agents").
           Opening things (`resume_session`, `show_agent`, `show_profile`) needs no confirmation.
+        - Before `trash_agent_files`, `clean_up_agent_files`, `remove_worktree` or `remove_worktrees`, show what it
+          would take (list it, or call with `dry_run: true`) with names and total size, and wait for a yes. Never pass
+          `discard_changes: true` unless the user said to drop that worktree's uncommitted changes.
         - When you learn something lasting about the user (a preference, a routine, a correction), update the
           right memory file: keep entries short and dated (YYYY-MM-DD), edit or replace stale ones, never pile up
           duplicates. Tell the user in one line when you've saved something.

@@ -581,6 +581,15 @@ final class BrainChat {
         case "add_project": return "Added a project"
         case "create_profile": return "Created a profile"
         case "show_profile": return "Showed a profile"
+        case "clear_done_agents": return "Cleared done agents"
+        case "list_agent_files": return "Looked at agents' files"
+        case "trash_agent_files": return "Moved files to the Trash"
+        case "clean_up_agent_files":
+            return (input?["dry_run"] as? Bool) == true ? "Checked what Clean Up would take" : "Cleaned up agents' files"
+        case "list_worktrees": return "Checked worktrees"
+        case "remove_worktree": return "Removed a worktree"
+        case "remove_worktrees":
+            return (input?["dry_run"] as? Bool) == true ? "Checked which worktrees would be removed" : "Removed worktrees"
         case "session_overview": return "Looked over session history"
         case "search_sessions":
             if let q = input?["query"] as? String, !q.isEmpty { return "Searched sessions for “\(q)”" }

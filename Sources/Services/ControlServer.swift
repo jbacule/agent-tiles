@@ -50,7 +50,7 @@ enum ControlServer {
         guard listener == nil else { return }
         writeBridge()
         listener = SocketListener(path: socketURL.path) { line in
-            await MainActor.run { handle(line) }
+            await handle(line)
         }
         if listener == nil { NSLog("Agent Tiles: couldn't open the MCP socket at \(socketURL.path)") }
     }
@@ -83,7 +83,7 @@ enum ControlServer {
     // MARK: JSON-RPC
 
     /// Handles one incoming line; returns the reply line, or nil for notifications.
-    static func handle(_ line: String) -> String? {
+    static func handle(_ line: String) async -> String? {
         guard let data = line.data(using: .utf8),
               let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return encode(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": "Parse error"]])
@@ -113,7 +113,7 @@ enum ControlServer {
             guard let store else { return failure(-32603, "Agent Tiles isn't ready.") }
             let name = params["name"] as? String ?? ""
             let args = params["arguments"] as? [String: Any] ?? [:]
-            let result = ControlTools.call(name, args, store: store)
+            let result = await ControlTools.callAsync(name, args, store: store)
             let text: String
             switch result {
             case .success(let value):
