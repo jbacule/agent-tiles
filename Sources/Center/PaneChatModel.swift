@@ -141,6 +141,31 @@ final class PaneChatModel {
         }
     }
 
+    /// Attaches what ⌘V would paste when it's files (copied in Finder) or a picture (a screenshot, an image copied
+    /// from a browser or Preview). Returns false for anything else, which then pastes as text.
+    func attachPasteboard(_ pasteboard: NSPasteboard) -> Bool {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        if let files = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL], !files.isEmpty {
+            for url in files where !attachments.contains(url) { attachments.append(url) }
+            return true
+        }
+        // Text wins over a picture that comes with it (rich text copied from a page).
+        if pasteboard.string(forType: .string)?.isEmpty == false { return false }
+        guard let png = Self.pngData(pasteboard) else { return false }
+        let number = attachments.filter { $0.lastPathComponent.hasPrefix("Pasted Image") }.count + 1
+        guard let url = try? RemoteImages.saveUploads([RemoteFile(name: "Pasted Image \(number).png", data: png)]).first
+        else { return false }
+        attachments.append(url)
+        return true
+    }
+
+    private static func pngData(_ pasteboard: NSPasteboard) -> Data? {
+        if let png = pasteboard.data(forType: .png) { return png }
+        guard let image = NSImage(pasteboard: pasteboard), let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .png, properties: [:])
+    }
+
     /// Esc: stops Claude's current turn.
     func interrupt() {
         TerminalLayer.backend?.send("\u{1b}", to: terminalID)

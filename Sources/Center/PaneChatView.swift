@@ -14,6 +14,8 @@ struct PaneChatView: View {
     @State private var viewing: NSImage?
     @State private var dropping = false
     @State private var escMonitor: Any?
+    @State private var pasteMonitor: Any?
+    @State private var hostWindow: NSWindow?
     @FocusState private var inputFocused: Bool
 
     init(terminal: TerminalSession, isActive: Bool) {
@@ -62,9 +64,26 @@ struct PaneChatView: View {
             model.disappear()
             viewing = nil
             watchEscape(false)
+            watchPaste(false)
         }
         .onChange(of: isActive) { _, active in if active { inputFocused = true } }
         .onChange(of: viewing != nil) { _, open in watchEscape(open) }
+        .onChange(of: inputFocused, initial: true) { _, focused in watchPaste(focused) }
+        .background(WindowAccessor { hostWindow = $0 })
+    }
+
+    /// While the message box has focus, ⌘V with a picture or copied files on the clipboard attaches them instead
+    /// of pasting text. Plain text pastes as usual.
+    private func watchPaste(_ on: Bool) {
+        if let pasteMonitor { NSEvent.removeMonitor(pasteMonitor) }
+        pasteMonitor = nil
+        guard on else { return }
+        pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.window === hostWindow,
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                  event.charactersIgnoringModifiers?.lowercased() == "v" else { return event }
+            return model.attachPasteboard(.general) ? nil : event
+        }
     }
 
     /// While a picture is open, Esc closes it wherever focus is (the message box or the pane).
@@ -174,7 +193,7 @@ struct PaneChatView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Attach files or pictures (or drop them on the chat)")
+                .help("Attach files or pictures (or drop them on the chat, or paste with ⌘V)")
                 .padding(.bottom, 3)
                 TextField(blocked ?? (working ? "Queue a message for Claude…" : "Message Claude…"),
                           text: $model.draft, axis: .vertical)
