@@ -23,7 +23,8 @@ struct ChannelMessage: Codable, Equatable, Identifiable, Sendable {
     /// For `.agent`: the project that replied, and its name then.
     var projectID: UUID?
     var project: String?
-    /// For `.user`: the names of the projects it went to.
+    /// The names of the projects it went to: for `.user`, who you sent it to; for `.agent`, the other projects its
+    /// reply @mentioned, which it was passed on to.
     var targets: [String]?
     /// For `.agent`: the terminal that replied.
     var agentID: UUID?
@@ -56,6 +57,14 @@ enum ChannelNames {
         return s.trimmingCharacters(in: .whitespaces)
     }
 
+    /// The text without fenced code blocks and `inline code`, so an @name in code isn't taken as a mention.
+    static func withoutCode(_ text: String) -> String {
+        text.components(separatedBy: "```").enumerated().filter { $0.offset % 2 == 0 }.map { part in
+            part.element.components(separatedBy: "`").enumerated().filter { $0.offset % 2 == 0 }
+                .map(\.element).joined(separator: " ")
+        }.joined(separator: "\n")
+    }
+
     /// Members named with `@name` in the text (any case). The longest names are matched first, so `@web-admin`
     /// doesn't also count as `@web`.
     static func mentioned<M>(in text: String, members: [M], name: (M) -> String) -> [M] {
@@ -64,11 +73,16 @@ enum ChannelNames {
         for i in members.indices.sorted(by: { name(members[$0]).count > name(members[$1]).count }) {
             let tag = "@" + name(members[i]).lowercased()
             while let r = rest.range(of: tag) {
+                // The @ starts a word: `me@web.com` isn't a mention.
+                let before = r.lowerBound > rest.startIndex ? rest[rest.index(before: r.lowerBound)] : " "
                 var after = rest[r.upperBound...].prefix(2)
                 // A sentence's full stop ends a name; a dot inside a word (`@web.com`) doesn't.
                 if after.first == "." { after = after.dropFirst() }
                 let next = after.first ?? " "
-                if !(next.isLetter || next.isNumber || next == "-" || next == "_" || next == ".") { hits.insert(i) }
+                let startsWord = !(before.isLetter || before.isNumber || before == "_")
+                if startsWord, !(next.isLetter || next.isNumber || next == "-" || next == "_" || next == ".") {
+                    hits.insert(i)
+                }
                 // Blank it out so a shorter name inside it doesn't match too.
                 rest.replaceSubrange(r, with: String(repeating: " ", count: tag.count))
             }

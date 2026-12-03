@@ -294,6 +294,7 @@ enum AgentMonitoring {
             lastTool[id] = nil
             store.update(id, state: .done)
             loadReply(for: terminal, event: event)
+            store.turnObservers.forEach { $0(terminal) }
             // Agent cards show each session's tokens; the scan only reads what the logs gained since the last one.
             Task { await refreshLocalUsage(maxAge: 20) }
 

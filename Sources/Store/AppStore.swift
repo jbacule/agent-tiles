@@ -41,6 +41,9 @@ final class AppStore {
     @ObservationIgnored var outputObservers: [(UUID, String) -> Void] = []
     /// Called when a terminal's state changes (old, new). Used for notifications.
     @ObservationIgnored var stateObservers: [(TerminalSession, AgentState) -> Void] = []
+    /// Called each time Claude ends a turn (its Stop hook), even when the terminal was already done: a message
+    /// Claude Code had queued runs as a turn of its own right after, without a state change in between.
+    @ObservationIgnored var turnObservers: [(TerminalSession) -> Void] = []
     /// Opens a window for a profile. Set by `WindowRoot` (SwiftUI's `openWindow` only exists in views), so code
     /// outside a view (the MCP control server) can show a profile that has no window.
     @ObservationIgnored var openProfileWindow: ((UUID) -> Void)?

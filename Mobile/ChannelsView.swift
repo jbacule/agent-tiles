@@ -363,6 +363,14 @@ private struct MessageRow: View {
                     HStack(spacing: 6) {
                         Text(message.project ?? "Agent").font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(Theme.accent)
+                        if let targets = message.targets, !targets.isEmpty {
+                            HStack(spacing: 3) {
+                                Image(systemName: "arrow.right").font(.system(size: 10, weight: .semibold))
+                                Text(targets.joined(separator: ", ")).font(.system(size: 13, weight: .medium))
+                            }
+                            .foregroundStyle(Theme.muted)
+                            .accessibilityLabel("Passed to \(targets.joined(separator: ", "))")
+                        }
                         Text(time).font(.system(size: 12)).foregroundStyle(Theme.faint)
                     }
                 }

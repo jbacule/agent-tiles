@@ -482,6 +482,14 @@ private struct ChannelMessageRow: View {
                     }
                     .buttonStyle(.plain)
                     .help("Show its terminal")
+                    if let targets = message.targets, !targets.isEmpty {
+                        HStack(spacing: 3) {
+                            Image(systemName: "arrow.right").font(.system(size: 9, weight: .semibold))
+                            Text(targets.joined(separator: ", ")).font(.system(size: 11.5, weight: .medium))
+                        }
+                        .foregroundStyle(Theme.muted)
+                        .help("Its reply mentioned \(targets.joined(separator: ", ")), so it was passed on.")
+                    }
                     Text(time).font(.system(size: 10.5)).foregroundStyle(Theme.faint)
                 }
                 BrainMessageView(text: message.text, done: true)

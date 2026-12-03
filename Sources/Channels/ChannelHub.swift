@@ -32,16 +32,24 @@ final class ChannelHub {
     private(set) var revision = 0
 
     @ObservationIgnored private weak var store: AppStore?
-    /// The last reply posted per terminal, so one turn isn't posted twice.
-    @ObservationIgnored private var lastPosted: [UUID: String] = [:]
+    /// The end record (`turn_duration` uuid) of the last turn posted, per Claude session.
+    @ObservationIgnored private var postedTurn: [String: String] = [:]
 
     static let messageLimit = 300
+    /// How many replies agents may pass to each other after one of your messages, so two agents can't keep
+    /// answering each other forever. Your next message starts a new count.
+    static let relayLimit = 8
+    /// Relays left per channel; -1 once the limit was hit and noted.
+    @ObservationIgnored private var relaysLeft: [UUID: Int] = [:]
 
     static func install(on store: AppStore) {
         shared.store = store
         shared.load()
         store.stateObservers.append { terminal, old in
             MainActor.assumeIsolated { shared.stateChanged(terminal, from: old) }
+        }
+        store.turnObservers.append { terminal in
+            MainActor.assumeIsolated { shared.turnEnded(terminal) }
         }
     }
 
@@ -151,6 +159,7 @@ final class ChannelHub {
         guard !to.isEmpty else { return "None of those projects are in this channel." }
 
         append(ChannelMessage(kind: .user, text: text, targets: to.map(\.name)), at: i)
+        relaysLeft[channelID] = Self.relayLimit
         for project in to {
             if let problem = deliver(text, channel: channels[i], project: project, store: store) {
                 note(i, "\(project.name): \(problem)")
@@ -197,6 +206,11 @@ final class ChannelHub {
         var intro = "You're the \(project.name) agent in the Agent Tiles channel #\(channel.name)."
         if !others.isEmpty { intro += " The other projects in it, each with its own agent: \(others.joined(separator: ", "))." }
         intro += " Messages from the channel start with \(tag). Your final reply each turn is posted back to the channel, so end with a short summary."
+        if let example = members(of: channel).first(where: { $0.id != project.id }) {
+            intro += " To ask another project's agent something or hand it work, write @ and its name in your reply "
+                + "(for example @\(example.name)): your whole reply is passed to it, and its answer comes back to you "
+                + "the same way. Mention a project only when you want it to act or answer."
+        }
         return intro + "\n\n\(tag) \(text)"
     }
 
@@ -209,33 +223,93 @@ final class ChannelHub {
             channels[i].sessions[projectID.uuidString] = sid
             save()
         }
-        if t.state == .done, old == .working || old == .needsYou {
-            postReply(of: t, channelID: channelID, projectID: projectID)
+        // Terminals without hooks: the turn's end is only seen as a state change, and only the short reply is known.
+        if t.state == .done, old == .working || old == .needsYou, !AgentMonitoring.hookTerminals.contains(t.id) {
+            let text = t.lastReply.isEmpty ? "Finished its turn." : t.lastReply
+            post(text, terminalID: t.id, channelID: channelID, projectID: projectID)
         }
     }
 
-    /// Reads the turn's reply from the transcript (a moment after the turn ends, so it's written) and posts it.
-    private func postReply(of t: TerminalSession, channelID: UUID, projectID: UUID) {
-        guard let store, let project = store.project(projectID) else { return }
-        let sessionID = t.claudeSessionID
+    /// Claude ended a turn (Stop hook): post the turns it finished that aren't posted yet.
+    private func turnEnded(_ t: TerminalSession) {
+        guard membership(of: t.id) != nil else { return }
+        readTurns(of: t.id, attempt: 0)
+    }
+
+    /// Reads finished turns from the transcript off the main actor and posts each one's reply. Turns are told apart
+    /// by their end record, so two turns ending close together (a queued message runs right after) are each posted
+    /// once. Retries a little later when the transcript hasn't caught up with the Stop hook yet.
+    private func readTurns(of terminalID: UUID, attempt: Int) {
+        guard let store, let t = store.terminals[terminalID], let sessionID = t.claudeSessionID,
+              let (channelID, projectID) = membership(of: terminalID), let project = store.project(projectID) else { return }
         let account = store.claudeDirectory(forProject: project)
-        let terminalID = t.id
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.6) {
-            let reply = sessionID
-                .flatMap { SessionRename.transcript(sessionID: $0, accountDirectory: account) }
-                .flatMap(ChannelReply.lastTurn)
+        let after = postedTurn[sessionID]
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + (attempt == 0 ? 0.3 : 1.5)) {
+            let turns = SessionRename.transcript(sessionID: sessionID, accountDirectory: account)
+                .map { ChannelReply.finishedTurns($0, after: after) } ?? []
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     let hub = ChannelHub.shared
-                    let fallback = store.terminals[terminalID]?.lastReply ?? ""
-                    let text = reply ?? (fallback.isEmpty ? "Finished its turn." : fallback)
-                    guard hub.lastPosted[terminalID] != text,
-                          let i = hub.channels.firstIndex(where: { $0.id == channelID }) else { return }
-                    hub.lastPosted[terminalID] = text
-                    hub.append(ChannelMessage(kind: .agent, text: text, projectID: projectID, project: project.name,
-                                              agentID: terminalID), at: i)
-                    hub.save()
+                    guard !turns.isEmpty else {
+                        if attempt < 3 { hub.readTurns(of: terminalID, attempt: attempt + 1) }
+                        return
+                    }
+                    // Another read may have posted some of these meanwhile: keep only the turns after its last.
+                    var new = turns
+                    if let current = hub.postedTurn[sessionID], current != after {
+                        guard let k = turns.firstIndex(where: { $0.end == current }) else { return }
+                        new = Array(turns[(k + 1)...])
+                    }
+                    guard let last = new.last else { return }
+                    hub.postedTurn[sessionID] = last.end
+                    for turn in new {
+                        guard let text = turn.text else { continue }
+                        hub.post(text, terminalID: terminalID, channelID: channelID, projectID: projectID)
+                    }
                 }
+            }
+        }
+    }
+
+    /// Posts an agent's reply and passes it to the projects it @mentions.
+    private func post(_ text: String, terminalID: UUID, channelID: UUID, projectID: UUID) {
+        guard let project = store?.project(projectID),
+              let i = channels.firstIndex(where: { $0.id == channelID }) else { return }
+        let (to, stopped) = relayTargets(text, from: projectID, at: i)
+        append(ChannelMessage(kind: .agent, text: text, projectID: projectID, project: project.name,
+                              targets: to.isEmpty ? nil : to.map(\.name), agentID: terminalID), at: i)
+        if stopped {
+            note(i, "Stopped passing replies between agents after \(Self.relayLimit). Send a message to continue.")
+        }
+        relay(text, from: project, to: to, at: i)
+        save()
+    }
+
+    // MARK: Agent to Agent
+
+    /// The other projects an agent's reply @mentions (outside code), within the channel's relay budget, and whether
+    /// this reply is the one that ran out of budget (to note once).
+    private func relayTargets(_ text: String, from projectID: UUID, at i: Int) -> ([Project], stopped: Bool) {
+        let others = members(of: channels[i]).filter { $0.id != projectID }
+        let to = ChannelNames.mentioned(in: ChannelNames.withoutCode(text), members: others, name: \.name)
+        guard !to.isEmpty else { return ([], false) }
+        let id = channels[i].id
+        let left = relaysLeft[id] ?? Self.relayLimit
+        guard left > 0 else {
+            if left == 0 { relaysLeft[id] = -1 }
+            return ([], left == 0)
+        }
+        relaysLeft[id] = left - 1
+        return (to, false)
+    }
+
+    /// Passes an agent's reply to the projects it mentioned.
+    private func relay(_ text: String, from sender: Project, to targets: [Project], at i: Int) {
+        guard let store else { return }
+        let message = "From @\(sender.name) (mention @\(sender.name) in your reply to answer it):\n\n\(text)"
+        for project in targets {
+            if let problem = deliver(message, channel: channels[i], project: project, store: store) {
+                note(i, "\(project.name): \(problem)")
             }
         }
     }
@@ -320,18 +394,27 @@ enum ChannelReply {
     private static let tailSize: UInt64 = 1024 * 1024
     static let maxLength = 12_000
 
-    /// Every main-thread assistant text block after the last prompt, joined as paragraphs.
-    static func lastTurn(_ url: URL) -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    /// A finished turn: its end record's id, and its reply (nil when it said nothing).
+    struct Turn: Equatable {
+        var end: String
+        var text: String?
+    }
+
+    /// The turns finished after the one that ended with `after`. With `after` nil, or not in the transcript's last
+    /// megabyte, only the latest finished turn. A turn ends with Claude Code's `system/turn_duration` record; its
+    /// reply is every main-thread assistant text block since the prompt it answered, joined as paragraphs.
+    static func finishedTurns(_ url: URL, after: String?) -> [Turn] {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return [] }
         defer { try? handle.close() }
-        guard let size = try? handle.seekToEnd() else { return nil }
-        do { try handle.seek(toOffset: size > tailSize ? size - tailSize : 0) } catch { return nil }
-        guard let data = try? handle.readToEnd() else { return nil }
+        guard let size = try? handle.seekToEnd() else { return [] }
+        do { try handle.seek(toOffset: size > tailSize ? size - tailSize : 0) } catch { return [] }
+        guard let data = try? handle.readToEnd() else { return [] }
+        var turns: [Turn] = []
         var parts: [String] = []
         for line in data.split(separator: UInt8(ascii: "\n")) {
             guard let obj = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any],
-                  obj["isSidechain"] as? Bool != true,
-                  let message = obj["message"] as? [String: Any] else { continue }
+                  obj["isSidechain"] as? Bool != true else { continue }
+            let message = obj["message"] as? [String: Any] ?? [:]
             switch obj["type"] as? String {
             case "user":
                 if isPrompt(obj, message) { parts = [] }
@@ -340,13 +423,18 @@ enum ChannelReply {
                     if let text = (block["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
                        !text.isEmpty { parts.append(text) }
                 }
+            case "system" where obj["subtype"] as? String == "turn_duration":
+                guard let end = obj["uuid"] as? String else { continue }
+                let reply = parts.joined(separator: "\n\n")
+                turns.append(Turn(end: end, text: reply.isEmpty ? nil
+                    : reply.count > maxLength ? String(reply.prefix(maxLength - 1)) + "…" : reply))
+                parts = []
             default:
                 continue
             }
         }
-        let reply = parts.joined(separator: "\n\n")
-        guard !reply.isEmpty else { return nil }
-        return reply.count > maxLength ? String(reply.prefix(maxLength - 1)) + "…" : reply
+        if let after, let i = turns.lastIndex(where: { $0.end == after }) { return Array(turns[(i + 1)...]) }
+        return turns.suffix(1)
     }
 
     /// A prompt you (or the channel) sent, not a tool result or a note Claude Code added.
