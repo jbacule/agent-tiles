@@ -6,6 +6,8 @@ struct ChannelsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var path: [UUID] = []
     @State private var editing: EditorRef?
+    /// What to open on appearing: a channel, or the new-channel editor (from the home screen).
+    var start: ChannelsStart = .list
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -32,6 +34,13 @@ struct ChannelsView: View {
             .navigationDestination(for: UUID.self) { id in
                 ChannelDetailView(channelID: id) { editing = EditorRef(channelID: id) }
                     .toolbar(.hidden, for: .navigationBar)
+            }
+        }
+        .onAppear {
+            switch start {
+            case .list: break
+            case .channel(let id): path = [id]
+            case .newChannel: editing = EditorRef(channelID: nil)
             }
         }
         .sheet(item: $editing) { ref in
@@ -72,6 +81,10 @@ struct ChannelsView: View {
     }
 }
 
+enum ChannelsStart: Hashable {
+    case list, channel(UUID), newChannel
+}
+
 private struct EditorRef: Identifiable {
     let channelID: UUID?
     var id: String { channelID?.uuidString ?? "new" }
@@ -98,7 +111,7 @@ struct CircleButton: View {
 }
 
 /// A channel in the list: name, its projects' states, and the last message.
-private struct ChannelCard: View {
+struct ChannelCard: View {
     @Environment(RemoteClient.self) private var client
     let channel: RemoteChannel
 

@@ -10,6 +10,7 @@ struct AgentsView: View {
     @State private var showSettings = false
     @State private var showUsage = false
     @State private var showChannels = false
+    @State private var channelsStart: ChannelsStart = .list
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,7 +20,11 @@ struct AgentsView: View {
                     if let snapshot = client.snapshot {
                         if snapshot.profiles.count > 1 { profileChips(snapshot) }
                         if case .offline(let why) = client.status { banner(why) }
-                        agentSections(snapshot)
+                        // Agents that need you stay on top; channels come before the rest so a long list of
+                        // waiting agents doesn't bury them.
+                        agentSections(snapshot, states: [.needsYou], showEmpty: false)
+                        if let channels = snapshot.channels { channelsSection(channels) }
+                        agentSections(snapshot, states: [.working, .done, .idle], showEmpty: true)
                     } else {
                         waiting
                     }
@@ -47,7 +52,7 @@ struct AgentsView: View {
                 .presentationBackground { Theme.panel }
         }
         .sheet(isPresented: $showChannels) {
-            ChannelsView()
+            ChannelsView(start: channelsStart)
                 .presentationDetents([.large])
                 .presentationBackground { Theme.panel }
         }
@@ -62,7 +67,7 @@ struct AgentsView: View {
         .onAppear {
             let open = ProcessInfo.processInfo.environment["AGENT_TILES_OPEN"]
             if open == "usage" { showUsage = true }
-            if open == "channels" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { showChannels = true } }
+            if open == "channels" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { openChannels(.list) } }
             if open == "settings" {
                 // After the first snapshot, so learned addresses show.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) { showSettings = true }
@@ -103,7 +108,7 @@ struct AgentsView: View {
                 UsageRingButton(percent: percent) { showUsage = true }
             }
             if client.snapshot?.channels != nil {
-                iconButton("number", label: "Channels") { showChannels = true }
+                iconButton("number", label: "Channels") { openChannels(.list) }
             }
             iconButton("plus", label: "New Session") { showNewSession = true }
                 .disabled(client.status != .connected)
@@ -219,24 +224,50 @@ struct AgentsView: View {
         snapshot.profiles.filter { filterID == nil || $0.id == filterID }.compactMap { $0.usage?.fiveHourPercent }.max()
     }
 
+    // MARK: Channels
+
+    private func openChannels(_ start: ChannelsStart) {
+        channelsStart = start
+        showChannels = true
+    }
+
+    /// The most recently active channels (they span profiles, so the profile chips don't filter them).
+    /// A card opens the channel.
+    @ViewBuilder private func channelsSection(_ channels: [RemoteChannel]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionLabel(title: "Channels", count: channels.isEmpty ? nil : channels.count)
+                Button(channels.isEmpty ? "New Channel" : "See All") {
+                    openChannels(channels.isEmpty ? .newChannel : .list)
+                }
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
+                .disabled(channels.isEmpty && client.status != .connected)
+            }
+            if channels.isEmpty {
+                Text("Group projects from any profile and message them together.")
+                    .font(.system(size: 14)).foregroundStyle(Theme.muted)
+            }
+            // The three most recently active; See All has the rest.
+            ForEach(channels.sorted { ($0.lastDate ?? .distantPast) > ($1.lastDate ?? .distantPast) }.prefix(3)) { c in
+                Button { openChannels(.channel(c.id)) } label: { ChannelCard(channel: c) }
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+
     // MARK: Agents
 
-    @ViewBuilder private func agentSections(_ snapshot: RemoteSnapshot) -> some View {
-        let agents = snapshot.agents.filter { filterID == nil || $0.profileID == filterID }
-        if agents.isEmpty {
-            VStack(spacing: 12) {
-                Text("No agents are running.")
-                    .font(.system(size: 15)).foregroundStyle(Theme.muted)
-                Button("Start a Session") { showNewSession = true }
-                    .buttonStyle(TileButtonStyle(kind: .primary, compact: true))
-                    .disabled(client.status != .connected)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 40)
-        } else {
+    /// The agents in `states`, a section per state. `showEmpty` shows the "No agents" prompt when none are running.
+    @ViewBuilder private func agentSections(_ snapshot: RemoteSnapshot, states: [RemoteAgentState],
+                                            showEmpty: Bool) -> some View {
+        let all = snapshot.agents.filter { filterID == nil || $0.profileID == filterID }
+        let agents = all.filter { states.contains($0.state) }
+        if all.isEmpty {
+            if showEmpty { noAgents }
+        } else if !agents.isEmpty {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .leading, spacing: 18) {
-                    ForEach(RemoteAgentState.allCases, id: \.self) { state in
+                    ForEach(states, id: \.self) { state in
                         let group = agents.filter { $0.state == state }
                         if !group.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
@@ -252,6 +283,18 @@ struct AgentsView: View {
                 }
             }
         }
+    }
+
+    private var noAgents: some View {
+        VStack(spacing: 12) {
+            Text("No agents are running.")
+                .font(.system(size: 15)).foregroundStyle(Theme.muted)
+            Button("Start a Session") { showNewSession = true }
+                .buttonStyle(TileButtonStyle(kind: .primary, compact: true))
+                .disabled(client.status != .connected)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
     }
 }
 

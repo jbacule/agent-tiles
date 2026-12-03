@@ -31,7 +31,7 @@ A channel groups projects from any profile so you can talk to them together, on 
 - **Replies:** when an agent ends a turn, its whole reply (every text block since the last prompt, read from the transcript) is posted to the channel under the project's name. Click the name to open its terminal.
 - **Agents messaging each other:** when an agent's reply `@mentions` another project in the channel (outside code), the reply is passed to that project's agent too, shown as `alpha → beta`. Its answer comes back the same way when it mentions the sender. Each agent learns this in its first channel message. So two agents can't answer each other forever, a channel passes at most 8 replies between agents after each message you send, then stops with a note; your next message starts a new count.
 - **Approvals:** permission prompts from a channel's agents show above the message box with Allow and Deny. Questions open the agent's terminal.
-- **iPhone:** the `#` button on the agents screen lists the channels. You can create, edit and delete them, message them (all, picked projects or `@mentions`), read the replies, and answer approvals.
+- **iPhone:** the home screen shows the three most recently active channels, below any agents that need you (See All, or the `#` button, lists them all; with none yet, New Channel). You can create, edit and delete them, message them (all, picked projects or `@mentions`), read the replies, and answer approvals.
 - Removing a project or deleting a channel leaves its sessions running. Channels are saved in `<support folder>/channels.json` (last 300 messages each).
 
 ## Control via MCP
