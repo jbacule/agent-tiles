@@ -1,0 +1,507 @@
+import SwiftUI
+
+/// Channels on the Mac: groups of projects messaged together. Opened from the agents screen's header.
+struct ChannelsView: View {
+    @Environment(RemoteClient.self) private var client
+    @Environment(\.dismiss) private var dismiss
+    @State private var path: [UUID] = []
+    @State private var editing: EditorRef?
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    let channels = client.snapshot?.channels ?? []
+                    if client.snapshot?.channels == nil, client.snapshot != nil {
+                        Text("Update Agent Tiles on your Mac to use channels.")
+                            .font(.system(size: 15)).foregroundStyle(Theme.muted)
+                            .padding(.top, 30)
+                    } else if channels.isEmpty {
+                        empty
+                    }
+                    ForEach(channels) { c in
+                        Button { path.append(c.id) } label: { ChannelCard(channel: c) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 32)
+            }
+            .background(Theme.panel.ignoresSafeArea())
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: UUID.self) { id in
+                ChannelDetailView(channelID: id) { editing = EditorRef(channelID: id) }
+                    .toolbar(.hidden, for: .navigationBar)
+            }
+        }
+        .sheet(item: $editing) { ref in
+            ChannelEditorView(channelID: ref.channelID) { deleted in
+                editing = nil
+                if deleted { path.removeAll() }
+            }
+            .presentationBackground { Theme.panel }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text("Channels").font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.fg)
+            Spacer()
+            CircleButton(symbol: "plus", label: "New Channel") { editing = EditorRef(channelID: nil) }
+                .disabled(client.status != .connected || client.snapshot?.channels == nil)
+            Button("Done") { dismiss() }.buttonStyle(TileButtonStyle(compact: true))
+        }
+        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
+        .background(Theme.panel)
+    }
+
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Talk to Several Projects at Once")
+                .font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.fg)
+            Text("A channel groups projects from any profile. Each gets its own Claude session on your Mac. "
+                 + "Messages go to every project, or to the ones you pick, and each agent's reply comes back here.")
+                .font(.system(size: 14)).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("New Channel") { editing = EditorRef(channelID: nil) }
+                .buttonStyle(TileButtonStyle(kind: .primary, compact: true))
+                .disabled(client.status != .connected)
+        }
+        .card()
+        .padding(.top, 8)
+    }
+}
+
+private struct EditorRef: Identifiable {
+    let channelID: UUID?
+    var id: String { channelID?.uuidString ?? "new" }
+}
+
+/// A round icon button like the agents screen's header buttons.
+struct CircleButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Theme.fg)
+                .frame(width: 42, height: 42)
+                .background(Circle().fill(Theme.raise))
+                .overlay(Circle().strokeBorder(Theme.line2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// A channel in the list: name, its projects' states, and the last message.
+private struct ChannelCard: View {
+    @Environment(RemoteClient.self) private var client
+    let channel: RemoteChannel
+
+    var body: some View {
+        let states = channel.members.compactMap { $0.agentID.flatMap(client.agent)?.state }
+        let needsYou = states.filter { $0 == .needsYou }.count
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("#").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.accent)
+                Text(channel.name).font(.system(size: 16.5, weight: .semibold)).foregroundStyle(Theme.fg).lineLimit(1)
+                Spacer(minLength: 6)
+                if needsYou > 0 {
+                    Text("\(needsYou)")
+                        .font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.accentInk)
+                        .padding(.horizontal, 7).padding(.vertical, 1)
+                        .background(Capsule().fill(Theme.attention))
+                } else if states.contains(.working) {
+                    StateDot(state: .working, size: 8)
+                }
+                if let date = channel.lastDate {
+                    Text(date.formatted(.relative(presentation: .named)))
+                        .font(.system(size: 12)).foregroundStyle(Theme.faint)
+                }
+            }
+            Text(channel.members.map(\.name).joined(separator: " · "))
+                .font(.system(size: 13)).foregroundStyle(Theme.muted).lineLimit(1)
+            if let last = channel.lastMessage {
+                Text(last).font(.system(size: 13.5)).foregroundStyle(Theme.fg.opacity(0.8)).lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+        }
+        .card(highlight: needsYou > 0 ? Theme.attention.opacity(0.55) : nil)
+    }
+}
+
+// MARK: - Channel
+
+struct ChannelDetailView: View {
+    @Environment(RemoteClient.self) private var client
+    @Environment(\.dismiss) private var dismiss
+    let channelID: UUID
+    let onEdit: () -> Void
+    @State private var draft = ""
+    @State private var targets: Set<UUID> = []
+    @State private var busy = false
+    @State private var error: String?
+    @State private var openedAgent: AgentLink?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Group {
+            if let channel = client.channel(channelID) {
+                VStack(spacing: 0) {
+                    header(channel)
+                    Theme.line.frame(height: 1)
+                    messages(channel)
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) { bottom(channel) }
+            } else {
+                VStack(spacing: 12) {
+                    Text("This channel was deleted.").font(.system(size: 16)).foregroundStyle(Theme.muted)
+                    Button("Back") { dismiss() }.buttonStyle(TileButtonStyle(compact: true))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(Theme.panel.ignoresSafeArea())
+        .onAppear { client.watchChannel(channelID) }
+        .onDisappear { if client.watchingChannel == channelID { client.watchChannel(nil) } }
+        .sheet(item: $openedAgent) { link in
+            AgentDetailView(agentID: link.id)
+                .presentationDetents([.large])
+                .presentationBackground { Theme.panel }
+        }
+    }
+
+    private func header(_ channel: RemoteChannel) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                CircleButton(symbol: "chevron.left", label: "Back") { dismiss() }
+                HStack(spacing: 4) {
+                    Text("#").foregroundStyle(Theme.accent)
+                    Text(channel.name).foregroundStyle(Theme.fg)
+                }
+                .font(.system(size: 20, weight: .bold)).lineLimit(1)
+                Spacer()
+                CircleButton(symbol: "pencil", label: "Edit Channel", action: onEdit)
+                    .disabled(client.status != .connected)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(channel.members) { m in
+                        let agent = m.agentID.flatMap(client.agent)
+                        Button { if let agent { openedAgent = AgentLink(id: agent.id) } } label: {
+                            HStack(spacing: 6) {
+                                if let agent { StateDot(state: agent.state, size: 7) } else {
+                                    Circle().fill(Theme.faint.opacity(0.5)).frame(width: 7, height: 7)
+                                }
+                                Text(m.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.fg)
+                            }
+                            .padding(.horizontal, 10).frame(height: 30)
+                            .background(Capsule().fill(Theme.raise))
+                            .overlay(Capsule().strokeBorder(Theme.line2))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(agent == nil)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 10)
+    }
+
+    private func messages(_ channel: RemoteChannel) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    let list = client.channelMessages[channelID]
+                    if list == nil {
+                        ProgressView().tint(Theme.accent).frame(maxWidth: .infinity).padding(.top, 40)
+                    } else if list?.isEmpty == true {
+                        Text("Send a message to start each project's session.")
+                            .font(.system(size: 14)).foregroundStyle(Theme.faint)
+                            .frame(maxWidth: .infinity).padding(.top, 40)
+                    }
+                    ForEach(list ?? []) { m in
+                        MessageRow(message: m) {
+                            if let id = m.agentID, client.agent(id) != nil { openedAgent = AgentLink(id: id) }
+                        }
+                        .id(m.id)
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: client.channelMessages[channelID]?.count) { _, _ in
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+        }
+    }
+
+    private func bottom(_ channel: RemoteChannel) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            let agents = channel.members.compactMap { m in m.agentID.flatMap(client.agent) }
+            ForEach(agents.filter { $0.state == .needsYou }) { agent in
+                AgentRow(agent: agent, showProfile: false, profileName: nil, now: .now) {
+                    openedAgent = AgentLink(id: agent.id)
+                }
+            }
+            ForEach(agents.filter { $0.state == .working }) { agent in
+                HStack(spacing: 8) {
+                    StateDot(state: .working, size: 8)
+                    Text(agent.project).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.fg)
+                    Text(agent.activity ?? "working…").font(.system(size: 13)).foregroundStyle(Theme.working)
+                        .lineLimit(1)
+                }
+            }
+            if channel.members.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        target("All", on: targets.isEmpty) { targets = [] }
+                        ForEach(channel.members) { m in
+                            target(m.name, on: targets.contains(m.projectID)) {
+                                if targets.contains(m.projectID) { targets.remove(m.projectID) } else { targets.insert(m.projectID) }
+                            }
+                        }
+                    }
+                }
+            }
+            if let error { Text(error).font(.system(size: 13)).foregroundStyle(Theme.error) }
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(placeholder(channel), text: $draft, axis: .vertical)
+                    .lineLimit(1...6)
+                    .font(.system(size: 15.5))
+                    .foregroundStyle(Theme.fg)
+                    .tint(Theme.accent)
+                    .focused($focused)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 20).fill(Theme.raise))
+                    .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(focused ? Theme.accent : Theme.line2))
+                let ready = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !channel.members.isEmpty
+                Button(action: send) {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(ready ? Theme.accentInk : Theme.faint)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(ready ? Theme.accent : Theme.raise))
+                }
+                .buttonStyle(.plain)
+                .disabled(!ready)
+                .accessibilityLabel("Send")
+            }
+        }
+        .disabled(busy || client.status != .connected)
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
+        .background(Theme.panel)
+        .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+    }
+
+    private func placeholder(_ channel: RemoteChannel) -> String {
+        if channel.members.isEmpty { return "Add projects to this channel first" }
+        let picked = channel.members.filter { targets.contains($0.projectID) }.map(\.name)
+        return picked.isEmpty ? "Message #\(channel.name)…" : "Message \(picked.joined(separator: ", "))…"
+    }
+
+    private func target(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(on ? Theme.accentInk : Theme.fg)
+                .padding(.horizontal, 12).frame(height: 30)
+                .background(Capsule().fill(on ? Theme.accent : Theme.raise))
+                .overlay(Capsule().strokeBorder(on ? ThemeColor.clear : Theme.line2))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func send() {
+        let text = draft
+        busy = true
+        error = nil
+        Task {
+            do {
+                try await client.perform(.channelSend(channelID: channelID, text: text,
+                                                      targets: targets.isEmpty ? nil : Array(targets)))
+                draft = ""
+            } catch {
+                self.error = error.localizedDescription
+            }
+            busy = false
+        }
+    }
+}
+
+private struct AgentLink: Identifiable { let id: UUID }
+
+private struct MessageRow: View {
+    let message: ChannelMessage
+    let openAgent: () -> Void
+
+    var body: some View {
+        switch message.kind {
+        case .user:
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(message.text)
+                    .font(.system(size: 15)).foregroundStyle(Theme.fg)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 13).padding(.vertical, 9)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(Theme.accent.opacity(0.18)))
+                if let targets = message.targets, !targets.isEmpty {
+                    Text("To " + targets.joined(separator: ", ") + " · " + time)
+                        .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+                }
+            }
+            .padding(.leading, 40)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        case .agent:
+            VStack(alignment: .leading, spacing: 8) {
+                Button(action: openAgent) {
+                    HStack(spacing: 6) {
+                        Text(message.project ?? "Agent").font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(Theme.accent)
+                        Text(time).font(.system(size: 12)).foregroundStyle(Theme.faint)
+                    }
+                }
+                .buttonStyle(.plain)
+                MarkdownText(text: message.text)
+            }
+            .card(padding: 12)
+        case .note:
+            Text(message.text)
+                .font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var time: String { message.date.formatted(date: .omitted, time: .shortened) }
+}
+
+// MARK: - Editor
+
+/// Create a channel, or rename it, change its projects or delete it.
+struct ChannelEditorView: View {
+    @Environment(RemoteClient.self) private var client
+    let channelID: UUID?
+    /// Called when done; true when the channel was deleted.
+    let done: (Bool) -> Void
+    @State private var name = ""
+    @State private var picked: [UUID] = []
+    @State private var busy = false
+    @State private var error: String?
+    @State private var confirmDelete = false
+
+    var body: some View {
+        let snapshot = client.snapshot
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Text(channelID == nil ? "New Channel" : "Edit Channel")
+                        .font(.system(size: 22, weight: .bold)).foregroundStyle(Theme.fg)
+                    Spacer()
+                    Button("Cancel") { done(false) }.buttonStyle(TileButtonStyle(compact: true))
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionLabel(title: "Name")
+                    TextField("e.g. client-x", text: $name)
+                        .textInputAutocapitalization(.never)
+                        .font(.system(size: 15.5)).foregroundStyle(Theme.fg).tint(Theme.accent)
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.raise))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line2))
+                }
+                if let snapshot {
+                    ForEach(snapshot.profiles) { profile in
+                        let projects = snapshot.projects.filter { $0.profileID == profile.id }
+                        if !projects.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                SectionLabel(title: snapshot.profiles.count > 1 ? profile.name : "Projects")
+                                VStack(spacing: 0) {
+                                    ForEach(projects) { p in row(p, last: p.id == projects.last?.id) }
+                                }
+                                .background(RoundedRectangle(cornerRadius: 14).fill(Theme.pane))
+                                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
+                            }
+                        }
+                    }
+                }
+                Text("Each project gets its own Claude session for this channel on your Mac, on its profile's account.")
+                    .font(.system(size: 13)).foregroundStyle(Theme.faint)
+                if let error { Text(error).font(.system(size: 14)).foregroundStyle(Theme.error) }
+                Button(channelID == nil ? "Create Channel" : "Save Changes", action: save)
+                    .buttonStyle(TileButtonStyle(kind: .primary))
+                    .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty || picked.isEmpty
+                              || client.status != .connected)
+                if let channelID {
+                    Button(confirmDelete ? "Tap Again to Delete" : "Delete Channel") {
+                        if confirmDelete { delete(channelID) } else { confirmDelete = true }
+                    }
+                    .buttonStyle(TileButtonStyle(kind: .destructive))
+                    .disabled(busy || client.status != .connected)
+                    Text("Its sessions keep running on your Mac.")
+                        .font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                }
+            }
+            .padding(20)
+        }
+        .background(Theme.panel.ignoresSafeArea())
+        .onAppear {
+            if let channelID, let c = client.channel(channelID) {
+                name = c.name
+                picked = c.members.map(\.projectID)
+            }
+        }
+    }
+
+    private func row(_ p: RemoteProject, last: Bool) -> some View {
+        let on = picked.contains(p.id)
+        return Button {
+            if let i = picked.firstIndex(of: p.id) { picked.remove(at: i) } else { picked.append(p.id) }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 19)).foregroundStyle(on ? Theme.accent : Theme.faint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.name).font(.system(size: 15.5, weight: .medium)).foregroundStyle(Theme.fg)
+                    if let branch = p.branch { Text(branch).font(.system(size: 12.5)).foregroundStyle(Theme.muted) }
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 14).frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) { if !last { Theme.line.frame(height: 1).padding(.leading, 45) } }
+    }
+
+    private func save() {
+        busy = true
+        error = nil
+        Task {
+            do {
+                try await client.perform(.channelSave(channelID: channelID, name: name, projectIDs: picked))
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                done(false)
+            } catch {
+                self.error = error.localizedDescription
+            }
+            busy = false
+        }
+    }
+
+    private func delete(_ id: UUID) {
+        busy = true
+        Task {
+            do {
+                try await client.perform(.channelDelete(channelID: id))
+                done(true)
+            } catch {
+                self.error = error.localizedDescription
+            }
+            busy = false
+        }
+    }
+}

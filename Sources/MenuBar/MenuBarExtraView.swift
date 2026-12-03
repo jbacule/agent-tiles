@@ -134,6 +134,9 @@ private struct MenuBarPanel: View {
                 footerRow(.button("Assistant", icon: "brain", shortcut: .toggleBrain) {
                     BrainPanel.show(store: store)
                 })
+                footerRow(.button("Channels", icon: "number", shortcut: .toggleChannels) {
+                    ChannelsPanel.show(store: store)
+                })
                 footerRow(.button("Settings…", icon: "gearshape") {
                     NSApplication.shared.activate()
                     openSettings()

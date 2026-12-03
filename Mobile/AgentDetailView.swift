@@ -835,7 +835,7 @@ private struct ToolCard: View {
 
 /// Reply text, set for reading on a phone: inline Markdown (bold, links, `code` in a smaller monospaced face on a
 /// tint), roomy lines, a gap between paragraphs, and ``` fences as code blocks.
-private struct MarkdownText: View {
+struct MarkdownText: View {
     let text: String
     var size: CGFloat = 14
 

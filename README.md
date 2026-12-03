@@ -22,6 +22,17 @@ Each profile can have its own window (⌥-click a profile in the switcher, or **
 
 A chat for the whole app: the brain button in the sidebar, ⌘B, or Assistant in the Agent Tiles menu bar dropdown opens it in its own window, on whatever desktop you're on. It can see and steer every profile, project and agent, search every past session in every Claude account, and keep notes on how you work. Replies can include tables, charts, stat tiles, session and agent cards and action buttons. It runs `claude` on your own account: Settings ▸ Assistant picks the account and the default model and effort, and each chat can switch model and effort from the chip under the message box. Its session digests are kept on this Mac in `~/Library/Application Support/AgentTiles/brain/` (Settings ▸ General ▸ Session Brain).
 
+## Channels
+
+A channel groups projects from any profile so you can talk to them together, on the Mac and the iPhone. Open Channels with the `#` button in the sidebar, ⇧⌘B, or Channels in the menu bar dropdown, then **New Channel**: give it a name and tick its projects.
+
+- **Sessions:** each project gets its own Claude session for the channel, started in the background on its profile's account with the first message to it. The first message tells the agent which channel it's in and which other projects are there. If a session's terminal ends, or the app restarts, the next message resumes the same session.
+- **Sending:** a message goes to every project, to the projects picked in the chips above the message box, or to the ones you `@mention` (`@api check the tests`). It's typed into each session framed as `[#channel] …`; an agent that's working reads it at its next step, and one waiting on an approval gets it after that turn.
+- **Replies:** when an agent ends a turn, its whole reply (every text block since the last prompt, read from the transcript) is posted to the channel under the project's name. Click the name to open its terminal.
+- **Approvals:** permission prompts from a channel's agents show above the message box with Allow and Deny. Questions open the agent's terminal.
+- **iPhone:** the `#` button on the agents screen lists the channels. You can create, edit and delete them, message them (all, picked projects or `@mentions`), read the replies, and answer approvals.
+- Removing a project or deleting a channel leaves its sessions running. Channels are saved in `<support folder>/channels.json` (last 300 messages each).
+
 ## Control via MCP
 
 Another app, such as a voice assistant or any Claude Code session, can watch and steer Agent Tiles through a local MCP server. Turn it on in **Settings ▸ General**, then register it once with the command shown there (`claude mcp add --scope user agent-tiles -- "…/AgentTiles/mcp/agent-tiles-mcp"`). Tools: `list_profiles` (account and plan usage per profile), `list_projects`, `list_agents` (state and timing), `start_session`, `send_prompt`, `answer_permission`, `show_agent`, `show_profile`, `list_sessions`, `resume_session`, `stop_session`, `add_project`, `create_profile`, and with Session Brain on, `session_overview` and `search_sessions`.
@@ -62,6 +73,7 @@ Every action in the menus has a shortcut you can change in **Settings ▸ Shortc
 | Jump to agent waiting for approval | ⇧⌘J |
 | Allow / allow always / deny (active pane) | ⌥⌘1 / ⌥⌘2 / ⌥⌘3 |
 | Search | ⌘P |
+| Assistant / Channels | ⌘B / ⇧⌘B |
 | Clear terminal (screen and scrollback) | ⌘K |
 | Bigger / smaller / actual size terminal text (all terminals) | ⌘+ (or ⌘=) / ⌘− / ⌘0 |
 | Toggle sidebar / agents panel | ⌃⌘S / ⌃⌘I |

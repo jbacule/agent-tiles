@@ -186,6 +186,22 @@ final class AppStore {
         return t.id
     }
 
+    /// Resume a Claude session in the background (no tab), optionally with a prompt for it to start on.
+    /// Used by channels to bring back a project's channel session after it ended or the app restarted.
+    @discardableResult
+    func resumeClaude(_ sessionID: String, in projectID: UUID, prompt: String? = nil) -> UUID? {
+        guard let project = project(projectID) else { return nil }
+        let session = sessions.first { $0.id == sessionID }
+        var cmd = ["claude", "--resume", sessionID]
+        if let prompt, !prompt.isEmpty { cmd.append(prompt) }
+        let t = TerminalSession(profileID: project.profileID, projectID: projectID, claudeSessionID: sessionID,
+                                title: session?.title ?? "Claude", state: prompt == nil ? .idle : .working,
+                                workingDirectory: session?.workingDirectory(in: project) ?? project.path,
+                                launchCommand: cmd)
+        launch(t, mode: nil, tabTitle: project.name)
+        return t.id
+    }
+
     private static func worktreeName() -> String {
         "session-" + UUID().uuidString.prefix(6).lowercased()
     }

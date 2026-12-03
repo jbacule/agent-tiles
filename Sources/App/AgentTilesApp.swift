@@ -19,6 +19,7 @@ struct AgentTilesApp: App {
         ClaudeHooksConnection.install(on: store) // Sources/Services (Claude Code hooks for each profile's account)
         RemoteServer.install(on: store)         // Sources/Services (server for the iPhone app, when on)
         PromptQueue.install(on: store)          // Sources/Services (chat messages held until a turn ends)
+        ChannelHub.install(on: store)           // Sources/Channels (groups of projects messaged together)
         _store = State(initialValue: store)
     }
 

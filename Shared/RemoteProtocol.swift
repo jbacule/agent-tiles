@@ -34,6 +34,8 @@ struct RemoteSnapshot: Codable, Equatable, Sendable {
     var addresses: [String]?
     /// Which view an agent opens in on the phone (Settings → Mobile on the Mac). Nil from older Macs.
     var defaultAgentView: AgentViewMode?
+    /// Channels (`Shared/ChannelProtocol.swift`). Nil from older Macs.
+    var channels: [RemoteChannel]?
 }
 
 /// How an agent is shown: its terminal, or its conversation as a chat.
@@ -214,6 +216,14 @@ enum RemoteAction: Codable, Sendable {
     case input(agentID: UUID, data: Data)
     case stop(agentID: UUID)
     case start(projectID: UUID, prompt: String?, worktree: Bool)
+    /// Streams this channel's messages (`RemoteMessage.channel`); nil stops.
+    case watchChannel(channelID: UUID?)
+    /// Posts to a channel: to `targets` (project ids), or else to the projects @mentioned, or else to all of them.
+    case channelSend(channelID: UUID, text: String, targets: [UUID]?)
+    /// Creates (nil id) or changes a channel.
+    case channelSave(channelID: UUID?, name: String, projectIDs: [UUID])
+    /// Deletes a channel. Its sessions keep running on the Mac.
+    case channelDelete(channelID: UUID)
 }
 
 struct RemoteFile: Codable, Sendable {
@@ -246,6 +256,8 @@ enum RemoteMessage: Codable, Sendable {
     case enrolled(deviceID: String, key: String)
     /// The slash commands the watched agent takes (built in, custom and skills), sent after `watch`.
     case commands(agentID: UUID, commands: [RemoteCommand])
+    /// Messages of the watched channel: with `reset` its recent history, otherwise new ones.
+    case channel(channelID: UUID, messages: [ChannelMessage], reset: Bool)
 }
 
 /// A slash command: `name` without the slash, and what it does.

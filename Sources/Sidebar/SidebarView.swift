@@ -26,6 +26,7 @@ struct SidebarView: View {
                 }
                 .padding(.leading, 78)   // clear of the traffic lights
                 Spacer()
+                ChannelsButton()
                 BrainButton()
                 SettingsButton()
                 SidebarToggleButton()

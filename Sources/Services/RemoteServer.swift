@@ -233,6 +233,7 @@ final class RemoteServer {
             Task { @MainActor in
                 RemoteServer.shared.pushIfChanged()
                 RemoteServer.shared.pushTranscripts()
+                RemoteServer.shared.pushChannels()
                 RemoteServer.shared.checkMirrors()
             }
         }
@@ -422,6 +423,29 @@ final class RemoteServer {
             var args: [String: Any] = ["project_id": projectID.uuidString, "worktree": worktree]
             if let prompt, !prompt.isEmpty { args["prompt"] = prompt }
             return tool("start_session", args)
+        case .watchChannel(let channelID):
+            client.watchingChannel = channelID
+            client.channelSent = nil
+            client.channelNeedsReset = true
+            if channelID != nil { pushChannel(to: client) }
+            return nil
+        case .channelSend(let channelID, let text, let targets):
+            let error = ChannelHub.shared.send(text, to: channelID, targets: targets)
+            pushChannels()
+            return error
+        case .channelSave(let channelID, let name, let projectIDs):
+            let valid = projectIDs.filter { store.project($0) != nil }
+            if let channelID {
+                guard ChannelHub.shared.channel(channelID) != nil else { return "That channel was deleted." }
+                ChannelHub.shared.update(channelID, name: name, projectIDs: valid)
+            } else {
+                ChannelHub.shared.create(name: name, projectIDs: valid)
+            }
+            pushChannels()
+            return nil
+        case .channelDelete(let channelID):
+            ChannelHub.shared.delete(channelID)
+            return nil
         }
     }
 
@@ -490,6 +514,30 @@ final class RemoteServer {
             let commands = SlashCommands.list(account: store.claudeDirectory(forProject: project),
                                               project: t.workingDirectory, skills: client.tail.skills)
             send(.commands(agentID: agentID, commands: commands), to: client)
+        }
+    }
+
+    // MARK: Channels
+
+    private func pushChannels() {
+        for client in clients.values where client.watchingChannel != nil { pushChannel(to: client) }
+    }
+
+    /// Sends the watched channel's messages after the last one sent, or its whole history when it was just opened
+    /// or the last one sent is gone (trimmed or cleared).
+    private func pushChannel(to client: Client) {
+        guard let id = client.watchingChannel else { return }
+        let messages = ChannelHub.shared.channel(id)?.messages ?? []
+        if !client.channelNeedsReset, let sent = client.channelSent,
+           let i = messages.lastIndex(where: { $0.id == sent }) {
+            let new = Array(messages[(i + 1)...])
+            guard !new.isEmpty else { return }
+            client.channelSent = new.last?.id
+            send(.channel(channelID: id, messages: new, reset: false), to: client)
+        } else if client.channelNeedsReset || client.channelSent != messages.last?.id {
+            client.channelNeedsReset = false
+            client.channelSent = messages.last?.id
+            send(.channel(channelID: id, messages: messages, reset: true), to: client)
         }
     }
 
@@ -593,7 +641,7 @@ final class RemoteServer {
         }
         return RemoteSnapshot(macName: Host.current().localizedName ?? "Mac", profiles: profiles,
                               projects: projects, agents: agents, addresses: currentAddresses(),
-                              defaultAgentView: AgentViewSettings.phone)
+                              defaultAgentView: AgentViewSettings.phone, channels: ChannelHub.shared.remoteChannels())
     }
 
     /// The working agent's last output line, minus the echo of a prompt it was just sent ("> …").
@@ -628,6 +676,10 @@ final class RemoteServer {
         var sentEmpty = false
         /// How many skills the last `/` menu sent had (-1: none sent yet).
         var sentSkills = -1
+        /// The channel this phone has open, the last of its messages sent, and whether its whole history is due.
+        var watchingChannel: UUID?
+        var channelSent: UUID?
+        var channelNeedsReset = false
         /// The agent whose terminal this phone mirrors, the size it was drawn at, and output not sent yet.
         var mirroring: UUID?
         var mirrorShape: MirrorShape?

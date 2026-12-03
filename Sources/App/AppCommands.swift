@@ -77,6 +77,7 @@ struct AppCommands: Commands {
         CommandGroup(before: .sidebar) {
             item(.search, enabled: context != nil) { context?.showPalette.toggle() }
             item(.toggleBrain) { BrainPanel.toggle(store: store) }
+            item(.toggleChannels) { ChannelsPanel.toggle(store: store) }
             Divider()
             item(.toggleSidebar, enabled: context != nil) {
                 withAnimation(.easeInOut(duration: 0.2)) { context?.showSidebar.toggle() }

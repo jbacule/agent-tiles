@@ -9,6 +9,7 @@ struct AgentsView: View {
     @State private var showNewSession = false
     @State private var showSettings = false
     @State private var showUsage = false
+    @State private var showChannels = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,6 +46,11 @@ struct AgentsView: View {
                 .presentationDetents([.medium, .large])
                 .presentationBackground { Theme.panel }
         }
+        .sheet(isPresented: $showChannels) {
+            ChannelsView()
+                .presentationDetents([.large])
+                .presentationBackground { Theme.panel }
+        }
         .sheet(isPresented: $showSettings) {
             MobileSettingsView()
                 .presentationBackground { Theme.panel }
@@ -56,6 +62,7 @@ struct AgentsView: View {
         .onAppear {
             let open = ProcessInfo.processInfo.environment["AGENT_TILES_OPEN"]
             if open == "usage" { showUsage = true }
+            if open == "channels" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { showChannels = true } }
             if open == "settings" {
                 // After the first snapshot, so learned addresses show.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) { showSettings = true }
@@ -94,6 +101,9 @@ struct AgentsView: View {
             Spacer()
             if let snapshot = client.snapshot, let percent = usagePercent(snapshot) {
                 UsageRingButton(percent: percent) { showUsage = true }
+            }
+            if client.snapshot?.channels != nil {
+                iconButton("number", label: "Channels") { showChannels = true }
             }
             iconButton("plus", label: "New Session") { showNewSession = true }
                 .disabled(client.status != .connected)

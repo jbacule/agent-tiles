@@ -28,6 +28,10 @@ final class RemoteClient {
     private(set) var watching: UUID?
     /// The agent whose terminal is mirrored.
     private(set) var mirroring: UUID?
+    /// Messages received for watched channels, by channel. Nil until the Mac has sent them.
+    private(set) var channelMessages: [UUID: [ChannelMessage]] = [:]
+    /// The channel that's open.
+    private(set) var watchingChannel: UUID?
     /// Gets the mirrored terminal's `screen` and `output` messages (the mirror view feeds them to its emulator).
     @ObservationIgnored var terminalSink: ((RemoteMessage) -> Void)?
 
@@ -169,6 +173,7 @@ final class RemoteClient {
                 if connection === c { status = .connected }
                 if let watching { try? await perform(.watch(agentID: watching)) }
                 if let mirroring { try? await perform(.watchTerminal(agentID: mirroring)) }
+                if let watchingChannel { try? await perform(.watchChannel(channelID: watchingChannel)) }
             } catch {
                 connectionLost(c)
             }
@@ -242,6 +247,16 @@ final class RemoteClient {
             }
         case .commands(let agentID, let list):
             commands[agentID] = list
+        case .channel(let channelID, let messages, let reset):
+            if reset || channelMessages[channelID] == nil {
+                channelMessages[channelID] = messages
+            } else {
+                var list = channelMessages[channelID] ?? []
+                let known = Set(list.map(\.id))
+                list += messages.filter { !known.contains($0.id) }
+                if list.count > 300 { list.removeFirst(list.count - 300) }
+                channelMessages[channelID] = list
+            }
         case .screen(let agentID, _, _, _), .output(let agentID, _):
             if agentID == mirroring { terminalSink?(message) }
         case .reply(let id, let error):
@@ -295,6 +310,14 @@ final class RemoteClient {
         Task { try? await perform(.watchTerminal(agentID: agentID)) }
     }
 
+    /// Opens (or, with nil, closes) a channel's messages.
+    func watchChannel(_ channelID: UUID?) {
+        guard watchingChannel != channelID else { return }
+        watchingChannel = channelID
+        guard status == .connected else { return }
+        Task { try? await perform(.watchChannel(channelID: channelID)) }
+    }
+
     /// Keys typed in the mirror. Sent right away and in order, without waiting for the Mac's reply.
     func sendInput(_ data: Data, to agentID: UUID) {
         guard let connection, let line = RemoteCoding.line(RemoteRequest(id: nextID, action: .input(agentID: agentID, data: data)))
@@ -307,6 +330,7 @@ final class RemoteClient {
 
     func agent(_ id: UUID) -> RemoteAgent? { snapshot?.agents.first { $0.id == id } }
     func profile(_ id: UUID) -> RemoteProfile? { snapshot?.profiles.first { $0.id == id } }
+    func channel(_ id: UUID) -> RemoteChannel? { snapshot?.channels?.first { $0.id == id } }
 }
 
 /// Resumes a continuation at most once.
