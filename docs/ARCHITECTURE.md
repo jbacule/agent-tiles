@@ -53,6 +53,8 @@ Agents message each other with `@name`: a posted reply that mentions other proje
 
 Phone: `RemoteSnapshot.channels` (`RemoteChannel`: members with their agent id, last message). `watchChannel` streams `RemoteMessage.channel` (history with `reset`, then new messages, checked every half second); `channelSend`, `channelSave` and `channelDelete` call the hub. The Mac UI is `ChannelsPanel` (one `NSPanel` for the app, like the Assistant; sidebar `#` button, ⇧⌘B `toggleChannels`, menu bar dropdown) with `ChannelsView`; the phone's is `Mobile/ChannelsView.swift`, opened from the agents screen header.
 
+MCP (`ControlTools+Channels.swift`, reached from `ControlTools.call`'s default case): `list_channels` (projects, each one's channel session state, message count, last activity), `create_channel` and `post_to_channel` (channel by id or name; `projects` by id or name, else @mentions, else all). Posts go through `ChannelHub.send` with `from: "Assistant"`, shown as "Assistant to …". Like the other tools they return metadata only, never what was said: replies stay in the channel. The Assistant's `CLAUDE.md` (`BrainInstructions`) describes them and asks it to confirm before creating or posting.
+
 ## Transcript format (observed)
 Each line of a session `.jsonl` is a JSON object with `type`. Useful types: `custom-title` (`customTitle`), `summary` (`summary`), `last-prompt` (`lastPrompt`), `user` (`message.content`, `cwd`, `gitBranch`, `timestamp`).
 

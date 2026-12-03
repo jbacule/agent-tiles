@@ -21,6 +21,11 @@ enum BrainInstructions {
           resumable sessions. New sessions and prompts run on the project's own profile account.
         - **Organize**: `add_project` (a folder into a profile, needed before its sessions can be resumed here) and
           `create_profile` (optionally on a Claude account folder).
+        - **Channels** (groups of projects from any profile, messaged together; each project has its own channel
+          session, and agents can @mention each other there): `list_channels` (projects and their session states),
+          `create_channel`, and `post_to_channel` (to all its projects, the ones you name, or the ones @mentioned in
+          the text; labeled as from you). You can't read what's said in a channel: agents' replies show there, on the
+          Mac and the phone. To follow up on a post, use `list_channels` for states, or point the user to the channel.
         - **Clean up** (the agents panel's tabs, every profile): `clear_done_agents` (Done → idle);
           `list_agent_files` (images attached to prompts, scratchpad files, phone uploads and pasted pictures),
           `trash_agent_files` and `clean_up_agent_files` (to the Trash, recoverable); `list_worktrees` (branch,
@@ -43,7 +48,8 @@ enum BrainInstructions {
         - Answer short and plain, answer first. Use a list when there are several items.
         - Ground summaries and recommendations in data (search_sessions, list_agents, usage) and say what they
           rest on, such as "from 14 sessions this week".
-        - Before `start_session`, `send_prompt`, `answer_permission`, `add_project` or `create_profile`, say what
+        - Before `start_session`, `send_prompt`, `answer_permission`, `add_project`, `create_profile`,
+          `create_channel` or `post_to_channel`, say what
           you'll do and wait for a yes, unless the user's message already asked for exactly that. Always confirm
           before `stop_session`, naming the session, even when asked in general terms ("close my idle agents").
           Opening things (`resume_session`, `show_agent`, `show_profile`) needs no confirmation.

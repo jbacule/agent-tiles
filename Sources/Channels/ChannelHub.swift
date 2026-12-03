@@ -141,9 +141,10 @@ final class ChannelHub {
     // MARK: Sending
 
     /// Posts `text` and types it into each target project's session. Targets: `targets` (project ids) when given,
-    /// else the projects @mentioned in the text, else every project. Returns an error message, or nil.
+    /// else the projects @mentioned in the text, else every project. `from` labels a post that isn't yours, such as
+    /// "Assistant". Returns an error message, or nil.
     @discardableResult
-    func send(_ raw: String, to channelID: UUID, targets: [UUID]? = nil) -> String? {
+    func send(_ raw: String, to channelID: UUID, targets: [UUID]? = nil, from: String? = nil) -> String? {
         guard let store, let i = channels.firstIndex(where: { $0.id == channelID }) else { return "That channel was deleted." }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\r", with: "")
         guard !text.isEmpty else { return "The message is empty." }
@@ -158,7 +159,7 @@ final class ChannelHub {
         }
         guard !to.isEmpty else { return "None of those projects are in this channel." }
 
-        append(ChannelMessage(kind: .user, text: text, targets: to.map(\.name)), at: i)
+        append(ChannelMessage(kind: .user, text: text, targets: to.map(\.name), from: from), at: i)
         relaysLeft[channelID] = Self.relayLimit
         for project in to {
             if let problem = deliver(text, channel: channels[i], project: project, store: store) {

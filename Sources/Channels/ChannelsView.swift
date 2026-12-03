@@ -468,7 +468,7 @@ private struct ChannelMessageRow: View {
                         .background(RoundedRectangle(cornerRadius: 10).fill(Theme.raise))
                 }
                 if let targets = message.targets, !targets.isEmpty {
-                    Text("To " + targets.joined(separator: ", ") + " · " + time)
+                    Text((message.from.map { "\($0) to " } ?? "To ") + targets.joined(separator: ", ") + " · " + time)
                         .font(.system(size: 10.5)).foregroundStyle(Theme.faint)
                 }
             }

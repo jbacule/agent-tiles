@@ -591,6 +591,12 @@ final class BrainChat {
         case "remove_worktree": return "Removed a worktree"
         case "remove_worktrees":
             return (input?["dry_run"] as? Bool) == true ? "Checked which worktrees would be removed" : "Removed worktrees"
+        case "list_channels": return "Checked channels"
+        case "create_channel":
+            return (input?["name"] as? String).map { "Created #\(ChannelNames.clean($0))" } ?? "Created a channel"
+        case "post_to_channel":
+            return (input?["channel"] as? String).flatMap { UUID(uuidString: $0) == nil ? "Posted to #\(ChannelNames.clean($0))" : nil }
+                ?? "Posted to a channel"
         case "session_overview": return "Looked over session history"
         case "search_sessions":
             if let q = input?["query"] as? String, !q.isEmpty { return "Searched sessions for “\(q)”" }

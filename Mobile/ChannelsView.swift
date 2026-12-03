@@ -351,7 +351,7 @@ private struct MessageRow: View {
                     .padding(.horizontal, 13).padding(.vertical, 9)
                     .background(RoundedRectangle(cornerRadius: 16).fill(Theme.accent.opacity(0.18)))
                 if let targets = message.targets, !targets.isEmpty {
-                    Text("To " + targets.joined(separator: ", ") + " · " + time)
+                    Text((message.from.map { "\($0) to " } ?? "To ") + targets.joined(separator: ", ") + " · " + time)
                         .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
                 }
             }

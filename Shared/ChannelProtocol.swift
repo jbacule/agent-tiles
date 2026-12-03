@@ -28,6 +28,8 @@ struct ChannelMessage: Codable, Equatable, Identifiable, Sendable {
     var targets: [String]?
     /// For `.agent`: the terminal that replied.
     var agentID: UUID?
+    /// For `.user`: who posted it when it wasn't you typing, e.g. "Assistant" (through the MCP tools).
+    var from: String?
 }
 
 /// A channel as the phone sees it, in `RemoteSnapshot.channels`. Live state comes from `RemoteSnapshot.agents`
