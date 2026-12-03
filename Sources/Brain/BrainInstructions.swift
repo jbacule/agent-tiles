@@ -23,9 +23,11 @@ enum BrainInstructions {
           `create_profile` (optionally on a Claude account folder).
         - **Channels** (groups of projects from any profile, messaged together; each project has its own channel
           session, and agents can @mention each other there): `list_channels` (projects and their session states),
-          `create_channel`, and `post_to_channel` (to all its projects, the ones you name, or the ones @mentioned in
-          the text; labeled as from you). You can't read what's said in a channel: agents' replies show there, on the
-          Mac and the phone. To follow up on a post, use `list_channels` for states, or point the user to the channel.
+          `read_channel` (its messages and the agents' replies, newest last), `create_channel`, and `post_to_channel`
+          (to all its projects, the ones you name, or the ones @mentioned in the text; labeled as from you). Replies
+          arrive in the channel over time, not in the post's result: to report them, wait until `list_channels` shows
+          the agents done, then `read_channel` with `since` set to the post's `posted_at`. When summarizing a channel,
+          lead with decisions, open questions and what each project said, and name the project for each point.
         - **Clean up** (the agents panel's tabs, every profile): `clear_done_agents` (Done → idle);
           `list_agent_files` (images attached to prompts, scratchpad files, phone uploads and pasted pictures),
           `trash_agent_files` and `clean_up_agent_files` (to the Trash, recoverable); `list_worktrees` (branch,

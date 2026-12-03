@@ -1,8 +1,8 @@
 import Foundation
 
-/// MCP tools for channels (`ChannelHub`). Like the agent tools they share metadata only: channel and project names,
-/// each project's session state and message counts, never what was said in the channel. Posts go *in*; replies stay
-/// in the channel, on the Mac and the phone.
+/// MCP tools for channels (`ChannelHub`). `list_channels` shares metadata only (projects, session states, counts);
+/// `read_channel` is the one tool that returns what was said, so the Assistant can summarize a channel. It reads only
+/// the channel's own log (messages typed or posted there and the agents' replies), never a session's transcript.
 extension ControlTools {
     static var channelDefinitions: [[String: Any]] {
         [
@@ -17,6 +17,14 @@ extension ControlTools {
                  ["name": string("Channel name, such as client-x."),
                   "project_ids": ["type": "array", "items": ["type": "string"], "description": "Projects (from list_projects)."]],
                  required: ["name", "project_ids"]),
+            tool("read_channel",
+                 "Read a channel's messages, oldest first: what was posted (by the user or the Assistant), each agent's "
+                    + "reply with its project, who it was passed to, and notes. Use it to summarize a channel or check "
+                    + "what agents answered after post_to_channel.",
+                 ["channel": string("Channel id or name (from list_channels)."),
+                  "limit": ["type": "integer", "description": "The most recent messages to return (default 30, max 100)."],
+                  "since": string("Only messages after this ISO 8601 time, such as a post's posted_at.")],
+                 required: ["channel"], readOnly: true),
             tool("post_to_channel",
                  "Post a message to a channel, labeled as from the Assistant. It goes to the projects given, else to the "
                     + "ones @mentioned in the text, else to every project in the channel. Each is typed into that project's "
@@ -36,6 +44,7 @@ extension ControlTools {
         case "list_channels": return .success(["channels": ChannelHub.shared.channels.map { channelInfo($0, store) }])
         case "create_channel": return createChannel(args, store)
         case "post_to_channel": return postToChannel(args, store)
+        case "read_channel": return readChannel(args, store)
         default: return nil
         }
     }
@@ -56,13 +65,63 @@ extension ControlTools {
         return .success(["channel": channelInfo(channel, store)])
     }
 
-    private static func postToChannel(_ args: [String: Any], _ store: AppStore) -> Result {
+    /// The channel named by `args["channel"]` (id or name, `#` optional).
+    private static func findChannel(_ args: [String: Any]) -> Swift.Result<Channel, Failure> {
         let hub = ChannelHub.shared
         let key = (args["channel"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         let channel = UUID(uuidString: key).flatMap(hub.channel)
             ?? hub.channels.first { $0.name.lowercased() == ChannelNames.clean(key).lowercased() }
         guard let channel else {
             return .failure(Failure(message: "No channel \(key). Use a channel id or name from list_channels."))
+        }
+        return .success(channel)
+    }
+
+    private static func readChannel(_ args: [String: Any], _ store: AppStore) -> Result {
+        let channel: Channel
+        switch findChannel(args) {
+        case .success(let c): channel = c
+        case .failure(let f): return .failure(f)
+        }
+        let limit = min(max((args["limit"] as? Int) ?? 30, 1), 100)
+        var messages = channel.messages
+        if let raw = args["since"] as? String {
+            guard let since = parseDate(raw) else {
+                return .failure(Failure(message: "since isn't an ISO 8601 time, such as 2026-12-04T09:30:00Z."))
+            }
+            messages = messages.filter { $0.date > since }
+        }
+        let shown = messages.suffix(limit)
+        let iso = ISO8601DateFormatter()
+        let rows = shown.map { m -> [String: Any] in
+            var row: [String: Any] = ["at": iso.string(from: m.date), "kind": m.kind.rawValue]
+            switch m.kind {
+            case .user: row["from"] = m.from ?? "you"
+            case .agent: row["from"] = m.project ?? "agent"
+            case .note: break
+            }
+            if let to = m.targets, !to.isEmpty { row["to"] = to }
+            // Long replies are cut so a few of them can't fill the Assistant's context.
+            row["text"] = m.text.count > 6000 ? String(m.text.prefix(6000)) + "\n… (cut, \(m.text.count) characters)" : m.text
+            return row
+        }
+        return .success(["channel": channelInfo(channel, store), "messages": rows,
+                         "more_before": messages.count > shown.count])
+    }
+
+    private static func parseDate(_ raw: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        if let d = f.date(from: raw) { return d }
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: raw)
+    }
+
+    private static func postToChannel(_ args: [String: Any], _ store: AppStore) -> Result {
+        let hub = ChannelHub.shared
+        let channel: Channel
+        switch findChannel(args) {
+        case .success(let c): channel = c
+        case .failure(let f): return .failure(f)
         }
         guard let text = (args["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
             return .failure(Failure(message: "text is empty."))
@@ -87,7 +146,8 @@ extension ControlTools {
         }
         // The names it went to, from the message just posted (notes may follow it).
         let posted = hub.channel(channel.id)?.messages.last { $0.kind == .user }
-        return .success(["posted": true, "channel": channelInfo(hub.channel(channel.id) ?? channel, store),
+        return .success(["posted": true, "posted_at": posted.map { ISO8601DateFormatter().string(from: $0.date) as Any } ?? NSNull(),
+                         "channel": channelInfo(hub.channel(channel.id) ?? channel, store),
                          "sent_to": posted?.targets ?? []])
     }
 

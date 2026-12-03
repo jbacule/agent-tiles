@@ -22,8 +22,8 @@ enum ControlTools {
     the project's profile. Confirm with the user before answering a permission prompt or stopping a session. For past work, session_overview lists projects per account and search_sessions returns short \
     digests of past sessions (title, first ask, files, commits, last reply). \
     For disk space or cleanup, start with cleanup_recommendations, and confirm before trashing or removing anything. \
-    Channels group projects messaged together: list_channels, create_channel, and post_to_channel (confirm with \
-    the user first; replies show in the channel, not here).
+    Channels group projects messaged together: list_channels, read_channel (messages and replies), create_channel, \
+    and post_to_channel (confirm with the user first; replies arrive in the channel later, so read_channel after).
     """
 
     // MARK: Definitions

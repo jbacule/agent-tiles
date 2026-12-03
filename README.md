@@ -24,7 +24,7 @@ A chat for the whole app: the brain button in the sidebar, ⌘B, or Assistant in
 
 ## Channels
 
-A channel groups projects from any profile so you can talk to them together, on the Mac and the iPhone. Open Channels with the `#` button in the sidebar, ⇧⌘B, or Channels in the menu bar dropdown, then **New Channel**: give it a name and tick its projects.
+A channel groups projects from any profile so you can talk to them together, on the Mac and the iPhone. Open Channels with the `#` button in the sidebar, ⇧⌘B, or Channels in the menu bar dropdown, then **New Channel**: give it a name and tick its projects. Channels are also listed in the sidebar under Projects (every profile's, with each one's projects, last activity and a working or needs-you badge); click one to open it.
 
 - **Sessions:** each project gets its own Claude session for the channel, started in the background on its profile's account with the first message to it. The first message tells the agent which channel it's in and which other projects are there. If a session's terminal ends, or the app restarts, the next message resumes the same session.
 - **Sending:** a message goes to every project, to the projects picked in the chips above the message box, or to the ones you `@mention` (`@api check the tests`). It's typed into each session framed as `[#channel] …`; an agent that's working reads it at its next step, and one waiting on an approval gets it after that turn.
@@ -36,7 +36,7 @@ A channel groups projects from any profile so you can talk to them together, on 
 
 ## Control via MCP
 
-Another app, such as a voice assistant or any Claude Code session, can watch and steer Agent Tiles through a local MCP server. Turn it on in **Settings ▸ General**, then register it once with the command shown there (`claude mcp add --scope user agent-tiles -- "…/AgentTiles/mcp/agent-tiles-mcp"`). Tools: `list_profiles` (account and plan usage per profile), `list_projects`, `list_agents` (state and timing), `start_session`, `send_prompt`, `answer_permission`, `show_agent`, `show_profile`, `list_sessions`, `resume_session`, `stop_session`, `add_project`, `create_profile`, `list_channels`, `create_channel`, `post_to_channel` (labeled as from the Assistant in the channel; replies stay in the channel), and with Session Brain on, `session_overview` and `search_sessions`.
+Another app, such as a voice assistant or any Claude Code session, can watch and steer Agent Tiles through a local MCP server. Turn it on in **Settings ▸ General**, then register it once with the command shown there (`claude mcp add --scope user agent-tiles -- "…/AgentTiles/mcp/agent-tiles-mcp"`). Tools: `list_profiles` (account and plan usage per profile), `list_projects`, `list_agents` (state and timing), `start_session`, `send_prompt`, `answer_permission`, `show_agent`, `show_profile`, `list_sessions`, `resume_session`, `stop_session`, `add_project`, `create_profile`, `list_channels`, `read_channel` (a channel's messages and agents' replies, so the Assistant can summarize it), `create_channel`, `post_to_channel` (labeled as from the Assistant in the channel), and with Session Brain on, `session_overview` and `search_sessions`.
 
 It shares status only, never what a session says: no titles, prompts, replies, tool details or terminal output. So a controller signed in to one Claude account can watch profiles on other accounts without their content crossing over. Sessions and prompts it starts run on the profile's own account.
 
