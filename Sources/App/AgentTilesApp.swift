@@ -86,10 +86,18 @@ final class WindowContext {
         didSet { UserDefaults.standard.set(channelTabs.map(\.uuidString), forKey: "window.channelTabs") }
     }
     var activeChannel: UUID?
+    /// The New Channel editor is open as a tab (after the channel tabs) and fills the center while `activeChannel`
+    /// is nil and `showingNewChannel` is true.
+    var newChannelOpen = false
+    var showingNewChannel = false
+
+    /// The center shows a channel or the New Channel editor instead of the terminals.
+    var showsChannelCenter: Bool { activeChannel != nil || showingNewChannel }
 
     /// Shows a channel in the center, adding its tab if it isn't open.
     func openChannel(_ id: UUID) {
         if !channelTabs.contains(id) { channelTabs.append(id) }
+        showingNewChannel = false
         activeChannel = id
     }
 
@@ -98,13 +106,31 @@ final class WindowContext {
         if activeChannel == id { activeChannel = nil }
     }
 
+    /// Opens (or shows) the New Channel tab.
+    func startNewChannel() {
+        newChannelOpen = true
+        activeChannel = nil
+        showingNewChannel = true
+    }
+
+    func closeNewChannel() {
+        newChannelOpen = false
+        showingNewChannel = false
+    }
+
+    /// Back to the terminals (a terminal tab or terminal was picked). Channel tabs stay open.
+    func showTerminals() {
+        activeChannel = nil
+        showingNewChannel = false
+    }
+
     init(profileID: UUID) {
         self.profileID = profileID
         #if DEBUG
-        // Testing: `defaults write <bundle id> debug.openChannel <channel id>` opens it in the next window.
-        if let raw = UserDefaults.standard.string(forKey: "debug.openChannel"), let id = UUID(uuidString: raw) {
+        // Testing: `defaults write <bundle id> debug.openChannel <channel id or "new">` opens it in the next window.
+        if let raw = UserDefaults.standard.string(forKey: "debug.openChannel") {
             UserDefaults.standard.removeObject(forKey: "debug.openChannel")
-            openChannel(id)
+            if raw == "new" { startNewChannel() } else if let id = UUID(uuidString: raw) { openChannel(id) }
         }
         #endif
     }

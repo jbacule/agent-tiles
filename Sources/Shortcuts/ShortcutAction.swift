@@ -87,7 +87,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .zoomOut: return "Smaller Text"
         case .actualSize: return "Actual Text Size"
         case .toggleBrain: return "Agent Tiles Assistant"
-        case .toggleChannels: return "Channels"
+        case .toggleChannels: return "New Channel"
         case .nextProfile: return "Next Profile"
         case .previousProfile: return "Previous Profile"
         case .newProfile: return "New Profile…"
@@ -108,7 +108,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .jumpToWaitingAgent: "Across all profiles"
         case .zoomIn, .zoomOut, .actualSize: "Text size in every terminal"
         case .toggleBrain: "Opens on the desktop you're on, from any profile"
-        case .toggleChannels: "Message several projects at once, from any profile"
+        case .toggleChannels: "Opens in the window's center: message several projects at once"
         default: nil
         }
     }

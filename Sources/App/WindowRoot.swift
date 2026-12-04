@@ -146,10 +146,11 @@ private struct WindowContent: View {
         .onReceive(NotificationCenter.default.publisher(for: .agentTilesSwitchProfile)) { note in
             if let id = note.object as? UUID { switchFromOutside(id) }
         }
-        // "Open in Window" from the Channels panel: the window the user was last in shows the channel.
+        // A channel (or New Channel) asked for from outside a window, like the menu bar: the window the user was
+        // last in shows it in its center.
         .onReceive(NotificationCenter.default.publisher(for: .agentTilesOpenChannelInWindow)) { note in
-            guard let id = note.object as? UUID, isSwitcher else { return }
-            context.openChannel(id)
+            guard isSwitcher else { return }
+            if let id = note.object as? UUID { context.openChannel(id) } else { context.startNewChannel() }
             NSApplication.shared.activate()
             openWindow(value: context.profileID)
         }

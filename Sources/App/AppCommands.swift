@@ -49,10 +49,12 @@ struct AppCommands: Commands {
             Divider()
             item(.nextTab, enabled: tabCount > 1) { if let p = context?.profileID { store.selectTab(offset: 1, in: p) } }
             item(.previousTab, enabled: tabCount > 1) { if let p = context?.profileID { store.selectTab(offset: -1, in: p) } }
-            item(.closeTab, enabled: activeTabID != nil || context?.activeChannel != nil) {
-                // A channel showing in the center closes its own tab, not the terminal tab behind it.
+            item(.closeTab, enabled: activeTabID != nil || context?.showsChannelCenter == true) {
+                // A channel (or New Channel) showing in the center closes its own tab, not the terminal tab behind it.
                 if let channel = context?.activeChannel {
                     context?.closeChannel(channel)
+                } else if context?.showingNewChannel == true {
+                    context?.closeNewChannel()
                 } else if let tab = activeTabID, let p = context?.profileID {
                     store.closeTab(tab, in: p)
                 }
@@ -82,7 +84,9 @@ struct AppCommands: Commands {
         CommandGroup(before: .sidebar) {
             item(.search, enabled: context != nil) { context?.showPalette.toggle() }
             item(.toggleBrain) { BrainPanel.toggle(store: store) }
-            item(.toggleChannels) { ChannelsPanel.toggle(store: store) }
+            item(.toggleChannels) {
+                if let context { context.startNewChannel() } else { ChannelNavigation.newChannel() }
+            }
             Divider()
             item(.toggleSidebar, enabled: context != nil) {
                 withAnimation(.easeInOut(duration: 0.2)) { context?.showSidebar.toggle() }

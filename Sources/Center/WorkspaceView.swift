@@ -14,6 +14,8 @@ struct WorkspaceView: View {
             if let channelID = context.activeChannel, ChannelHub.shared.channel(channelID) != nil {
                 ChannelCenterView(channelID: channelID)
                     .id(channelID)
+            } else if context.showingNewChannel {
+                NewChannelCenterView()
             } else if let tab = ws.activeTab {
                 PaneTreeView(node: tab.maximizedPane.map { .pane(terminalID: $0) } ?? tab.layout,
                              tabID: tab.id, profileID: profileID,
@@ -29,10 +31,10 @@ struct WorkspaceView: View {
         }
         .background(Theme.bg)
         // Focusing a terminal from anywhere (a tab, the sidebar, a notification, a split) brings the terminals back.
-        .onChange(of: ws.activeTerminalID) { context.activeChannel = nil }
-        .onChange(of: ws.activeTabID) { context.activeChannel = nil }
+        .onChange(of: ws.activeTerminalID) { context.showTerminals() }
+        .onChange(of: ws.activeTabID) { context.showTerminals() }
         .onChange(of: store.lastFocusRequest) { _, request in
-            if request?.profileID == profileID { context.activeChannel = nil }
+            if request?.profileID == profileID { context.showTerminals() }
         }
         // Deleted channels lose their tabs.
         .onChange(of: ChannelHub.shared.channels.map(\.id)) { _, ids in

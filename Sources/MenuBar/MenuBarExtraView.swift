@@ -134,8 +134,10 @@ private struct MenuBarPanel: View {
                 footerRow(.button("Assistant", icon: "brain", shortcut: .toggleBrain) {
                     BrainPanel.show(store: store)
                 })
-                footerRow(.button("Channels", icon: "number", shortcut: .toggleChannels) {
-                    ChannelsPanel.show(store: store)
+                footerRow(.button("New Channel", icon: "number", shortcut: .toggleChannels) {
+                    showWindow(nil)
+                    // After the window is up (a new one needs a moment to start listening).
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { ChannelNavigation.newChannel() }
                 })
                 footerRow(.button("Settings…", icon: "gearshape") {
                     NSApplication.shared.activate()

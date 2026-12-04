@@ -24,11 +24,14 @@ struct TabBarView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
                     ForEach(workspace.tabs) { tab in
-                        TabItemView(tab: tab, isActive: context.activeChannel == nil && tab.id == workspace.activeTabID,
+                        TabItemView(tab: tab, isActive: !context.showsChannelCenter && tab.id == workspace.activeTabID,
                                     profileID: profileID)
                     }
                     ForEach(context.channelTabs.compactMap(ChannelHub.shared.channel)) { channel in
                         ChannelTabItemView(channel: channel, isActive: context.activeChannel == channel.id)
+                    }
+                    if context.newChannelOpen {
+                        NewChannelTabItemView(isActive: context.activeChannel == nil && context.showingNewChannel)
                     }
                     Button { store.newShell(inProfile: profileID, mode: .newTab) } label: {
                         Image(systemName: "plus").font(.system(size: 13))
@@ -109,7 +112,6 @@ struct TabBarView: View {
 
 /// A channel open in the center: `#name`, its agents' state dots, and a close button. Closing only closes the tab.
 private struct ChannelTabItemView: View {
-    @Environment(AppStore.self) private var store
     @Environment(WindowContext.self) private var context
     let channel: Channel
     let isActive: Bool
@@ -149,19 +151,48 @@ private struct ChannelTabItemView: View {
         .background(isActive ? Theme.bg : ThemeColor.clear)
         .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
         .contentShape(Rectangle())
-        .onTapGesture { context.activeChannel = channel.id }
+        .onTapGesture { context.openChannel(channel.id) }
         .onHover { hovering = $0 }
         .help("#\(channel.name)")
         .themedContextMenu {
             [
-                .button("Open in Separate Window", icon: "rectangle.on.rectangle") {
-                    context.closeChannel(channel.id)
-                    ChannelsPanel.show(store: store, channelID: channel.id)
-                },
+                .button("Close Tab", icon: "xmark", shortcut: .closeTab) { context.closeChannel(channel.id) },
                 .divider,
-                .button("Close Tab", icon: "xmark") { context.closeChannel(channel.id) },
+                .button("Delete Channel", icon: "trash", destructive: true) { ChannelHub.shared.delete(channel.id) },
             ]
         }
+    }
+}
+
+/// The New Channel editor open in the center. Closing it drops the draft.
+private struct NewChannelTabItemView: View {
+    @Environment(WindowContext.self) private var context
+    let isActive: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "number")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(isActive ? Theme.accent : Theme.faint)
+            Text("New Channel").font(.system(size: 12.5)).lineLimit(1)
+            Button { context.closeNewChannel() } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+            }
+            .buttonStyle(IconButtonStyle(size: 20))
+            .opacity(isActive || hovering ? 0.8 : 0)
+            .help("Close without creating the channel")
+        }
+        .foregroundStyle(isActive || hovering ? Theme.fg : Theme.muted)
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .frame(maxHeight: .infinity)
+        .frame(height: 36)
+        .background(isActive ? Theme.bg : ThemeColor.clear)
+        .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
+        .contentShape(Rectangle())
+        .onTapGesture { context.startNewChannel() }
+        .onHover { hovering = $0 }
     }
 }
 
@@ -193,7 +224,7 @@ private struct TabItemView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            context.activeChannel = nil
+            context.showTerminals()
             store.selectTab(tab.id, in: profileID)
         }
         .onHover { hovering = $0 }

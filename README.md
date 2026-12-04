@@ -24,9 +24,9 @@ A chat for the whole app: the brain button in the sidebar, ⌘B, or Assistant in
 
 ## Channels
 
-A channel groups projects from any profile so you can talk to them together, on the Mac and the iPhone. Open Channels with the `#` button in the sidebar, ⇧⌘B, or Channels in the menu bar dropdown, then **New Channel**: give it a name and tick its projects. Channels are also listed in the sidebar under Projects (every profile's, with each one's projects, last activity and a working or needs-you badge).
+A channel groups projects from any profile so you can talk to them together, on the Mac and the iPhone. Channels are listed in the sidebar under Projects (every profile's, with each one's projects, last activity and a working or needs-you badge). To make one, click `+` on the Channels header, press ⇧⌘B, or pick New Channel in the menu bar dropdown: a **New Channel** tab opens in the window's center, where you give it a name and tick its projects.
 
-Clicking a channel in the sidebar (or its row in the agents panel) opens it as a tab in the window's center, after the terminal tabs and marked `#`: the conversation fills the center, and clicking a terminal tab (or showing any terminal) switches back. ⌘W closes the channel tab; its sessions keep running. The `…` menu moves it to the separate Channels window (**Open in Separate Window**) and back (**Open in Main Window**), and the window remembers its open channel tabs.
+Clicking a channel in the sidebar (or its row in the agents panel) opens it as a tab in the window's center, after the terminal tabs and marked `#`: the conversation fills the center, and clicking a terminal tab (or showing any terminal) switches back. ⌘W closes the channel tab; its sessions keep running. The channel's `…` menu edits it in place (**Edit Channel…**), clears its messages or deletes it, and the window remembers its open channel tabs.
 
 - **Sessions:** each project gets its own Claude session for the channel, started in the background on its profile's account with the first message to it. The first message tells the agent which channel it's in and which other projects are there. If a session's terminal ends, or the app restarts, the next message resumes the same session.
 - **Sending:** a message goes to every project, to the projects picked in the chips above the message box, or to the ones you `@mention` (`@api check the tests`). A line under the chips shows who it will go to, in the attention color when it's every project of a channel with more than two (each one uses its account's usage). It's typed into each session framed as `[#channel] …`; an agent that's working reads it at its next step, and one waiting on an approval gets it after that turn. While you're typing an unsent line in an agent's terminal, its channel messages wait until you send or clear the line (⌃C, ⌃U), or stop typing for two minutes, so they don't mix into it. Right after the app opens, they also wait for restored sessions to load.
@@ -78,7 +78,7 @@ Every action in the menus has a shortcut you can change in **Settings ▸ Shortc
 | Jump to agent waiting for approval | ⇧⌘J |
 | Allow / allow always / deny (active pane) | ⌥⌘1 / ⌥⌘2 / ⌥⌘3 |
 | Search | ⌘P |
-| Assistant / Channels | ⌘B / ⇧⌘B |
+| Assistant / New Channel | ⌘B / ⇧⌘B |
 | Clear terminal (screen and scrollback) | ⌘K |
 | Bigger / smaller / actual size terminal text (all terminals) | ⌘+ (or ⌘=) / ⌘− / ⌘0 |
 | Toggle sidebar / agents panel | ⌃⌘S / ⌃⌘I |
