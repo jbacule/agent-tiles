@@ -39,6 +39,10 @@ struct RemoteChannel: Codable, Equatable, Identifiable, Sendable {
     var name: String
     var members: [Member]
     var lastMessage: String?
+    /// Whether agents' @mentions are passed between them here (nil from older Macs: on).
+    var agentsCanMessage: Bool?
+    /// Whether the projects are in more than one profile (so their replies cross Claude accounts).
+    var crossProfile: Bool?
     var lastDate: Date?
 
     struct Member: Codable, Equatable, Sendable, Identifiable {

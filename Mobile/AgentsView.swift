@@ -9,8 +9,7 @@ struct AgentsView: View {
     @State private var showNewSession = false
     @State private var showSettings = false
     @State private var showUsage = false
-    @State private var showChannels = false
-    @State private var channelsStart: ChannelsStart = .list
+    @State private var channelsSheet: ChannelsSheet?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -51,8 +50,8 @@ struct AgentsView: View {
                 .presentationDetents([.medium, .large])
                 .presentationBackground { Theme.panel }
         }
-        .sheet(isPresented: $showChannels) {
-            ChannelsView(start: channelsStart)
+        .sheet(item: $channelsSheet) { sheet in
+            ChannelsView(start: sheet.start)
                 .presentationDetents([.large])
                 .presentationBackground { Theme.panel }
         }
@@ -68,6 +67,11 @@ struct AgentsView: View {
             let open = ProcessInfo.processInfo.environment["AGENT_TILES_OPEN"]
             if open == "usage" { showUsage = true }
             if open == "channels" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { openChannels(.list) } }
+            // `=new-channel` the channel editor, `=channel:<id>` a channel.
+            if open == "new-channel" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { openChannels(.newChannel) } }
+            if let open, open.hasPrefix("channel:"), let id = UUID(uuidString: String(open.dropFirst(8))) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { openChannels(.channel(id)) }
+            }
             if open == "settings" {
                 // After the first snapshot, so learned addresses show.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) { showSettings = true }
@@ -227,8 +231,7 @@ struct AgentsView: View {
     // MARK: Channels
 
     private func openChannels(_ start: ChannelsStart) {
-        channelsStart = start
-        showChannels = true
+        channelsSheet = ChannelsSheet(start: start)
     }
 
     /// The most recently active channels (they span profiles, so the profile chips don't filter them).
@@ -258,9 +261,13 @@ struct AgentsView: View {
     // MARK: Agents
 
     /// The agents in `states`, a section per state. `showEmpty` shows the "No agents" prompt when none are running.
+    /// Channel sessions are left to their channel's card unless they need you.
     @ViewBuilder private func agentSections(_ snapshot: RemoteSnapshot, states: [RemoteAgentState],
                                             showEmpty: Bool) -> some View {
-        let all = snapshot.agents.filter { filterID == nil || $0.profileID == filterID }
+        let inChannels = Set((snapshot.channels ?? []).flatMap { $0.members.compactMap(\.agentID) })
+        let all = snapshot.agents.filter {
+            (filterID == nil || $0.profileID == filterID) && ($0.state == .needsYou || !inChannels.contains($0.id))
+        }
         let agents = all.filter { states.contains($0.state) }
         if all.isEmpty {
             if showEmpty { noAgents }
@@ -296,6 +303,13 @@ struct AgentsView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 40)
     }
+}
+
+/// The Channels sheet and where it opens. An item (not a flag and a separate start value), so the sheet always
+/// gets the start it was opened with.
+private struct ChannelsSheet: Identifiable {
+    let id = UUID()
+    let start: ChannelsStart
 }
 
 /// `sheet(item:)` needs an Identifiable value.

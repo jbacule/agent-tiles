@@ -433,13 +433,13 @@ final class RemoteServer {
             let error = ChannelHub.shared.send(text, to: channelID, targets: targets)
             pushChannels()
             return error
-        case .channelSave(let channelID, let name, let projectIDs):
+        case .channelSave(let channelID, let name, let projectIDs, let agentsCanMessage):
             let valid = projectIDs.filter { store.project($0) != nil }
             if let channelID {
                 guard ChannelHub.shared.channel(channelID) != nil else { return "That channel was deleted." }
-                ChannelHub.shared.update(channelID, name: name, projectIDs: valid)
+                ChannelHub.shared.update(channelID, name: name, projectIDs: valid, agentsCanMessage: agentsCanMessage)
             } else {
-                ChannelHub.shared.create(name: name, projectIDs: valid)
+                ChannelHub.shared.create(name: name, projectIDs: valid, agentsCanMessage: agentsCanMessage)
             }
             pushChannels()
             return nil

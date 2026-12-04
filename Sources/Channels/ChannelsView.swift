@@ -341,11 +341,28 @@ private struct ChannelDetail: View {
             .onTapGesture { inputFocused = true }
             if let error {
                 Text(error).font(.system(size: 11.5)).foregroundStyle(Theme.error)
+            } else if !members.isEmpty {
+                recipientLine(channel, members)
             }
         }
         .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 10)
         .background(Theme.panel)
         .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+    }
+
+    /// Who the message will go to, worked out as `ChannelHub.send` will: each one starts or uses a session.
+    /// Messaging every project of a bigger channel is shown in the attention color.
+    private func recipientLine(_ channel: Channel, _ members: [Project]) -> some View {
+        let to = hub.recipients(of: draft, in: channel, targets: targets)
+        let everyone = to.count == members.count && members.count > 1
+        let text = everyone
+            ? "To all \(members.count) projects" + (members.count > 2 ? ": each one uses its account's usage. Pick projects or @name one to narrow it." : "")
+            : "To " + to.map(\.name).joined(separator: ", ")
+        return Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(everyone && members.count > 2 ? Theme.attention : Theme.faint)
+            .lineLimit(2)
+            .padding(.leading, 4)
     }
 
     private func placeholder(_ channel: Channel, _ members: [Project]) -> String {
@@ -518,6 +535,14 @@ private struct ChannelEditor: View {
     let done: (UUID?) -> Void
     @State private var name = ""
     @State private var picked: [UUID] = []
+    /// Set once you flip the switch; until then it follows the default (off when profiles are mixed).
+    @State private var agentsCanMessage: Bool?
+
+    private var crossProfile: Bool {
+        Set(picked.compactMap { store.project($0)?.profileID }).count > 1
+    }
+
+    private var relayOn: Bool { agentsCanMessage ?? channel?.agentsCanMessage ?? !crossProfile }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -557,6 +582,30 @@ private struct ChannelEditor: View {
                             }
                         }
                     }
+                    if crossProfile {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12)).foregroundStyle(Theme.attention)
+                            Text("These projects are in different profiles, so they use different Claude accounts. "
+                                 + "Your messages, and agents' replies when they message each other, are shared "
+                                 + "across those accounts. Keep client work in its own channel.")
+                                .font(.system(size: 12)).foregroundStyle(Theme.fg)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.attentionSoft))
+                        .padding(.bottom, 12)
+                    }
+                    SettingsSwitchRow(
+                        title: "Agents Can Message Each Other",
+                        detail: "An agent's reply that @mentions another project here is passed to that project's agent, "
+                            + "up to \(ChannelHub.relayLimit) times per message you send. Each one uses that account's usage."
+                            + (crossProfile ? " Off by default when profiles are mixed." : ""),
+                        dot: nil,
+                        isOn: Binding(get: { relayOn }, set: { agentsCanMessage = $0 }))
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.pane))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
+                        .padding(.bottom, 12)
                     Text("Each project gets its own Claude session for this channel, on its profile's account. "
                          + "Removing a project or deleting the channel leaves its session running.")
                         .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
@@ -591,10 +640,10 @@ private struct ChannelEditor: View {
         guard canSave else { return }
         let hub = ChannelHub.shared
         if let channel {
-            hub.update(channel.id, name: name, projectIDs: picked)
+            hub.update(channel.id, name: name, projectIDs: picked, agentsCanMessage: agentsCanMessage)
             done(channel.id)
         } else {
-            done(hub.create(name: name, projectIDs: picked).id)
+            done(hub.create(name: name, projectIDs: picked, agentsCanMessage: agentsCanMessage).id)
         }
     }
 }

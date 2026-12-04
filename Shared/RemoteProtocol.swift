@@ -220,8 +220,8 @@ enum RemoteAction: Codable, Sendable {
     case watchChannel(channelID: UUID?)
     /// Posts to a channel: to `targets` (project ids), or else to the projects @mentioned, or else to all of them.
     case channelSend(channelID: UUID, text: String, targets: [UUID]?)
-    /// Creates (nil id) or changes a channel.
-    case channelSave(channelID: UUID?, name: String, projectIDs: [UUID])
+    /// Creates (nil id) or changes a channel. `agentsCanMessage` nil keeps the setting (or the default).
+    case channelSave(channelID: UUID?, name: String, projectIDs: [UUID], agentsCanMessage: Bool?)
     /// Deletes a channel. Its sessions keep running on the Mac.
     case channelDelete(channelID: UUID)
 }

@@ -9,6 +9,12 @@ struct ChannelsView: View {
     /// What to open on appearing: a channel, or the new-channel editor (from the home screen).
     var start: ChannelsStart = .list
 
+    /// The starting channel goes in the path from the start: pushing it from `onAppear` doesn't take in a sheet.
+    init(start: ChannelsStart = .list) {
+        self.start = start
+        if case .channel(let id) = start { _path = State(initialValue: [id]) }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
@@ -37,11 +43,7 @@ struct ChannelsView: View {
             }
         }
         .onAppear {
-            switch start {
-            case .list: break
-            case .channel(let id): path = [id]
-            case .newChannel: editing = EditorRef(channelID: nil)
-            }
+            if start == .newChannel, editing == nil { editing = EditorRef(channelID: nil) }
         }
         .sheet(item: $editing) { ref in
             ChannelEditorView(channelID: ref.channelID) { deleted in
@@ -283,7 +285,11 @@ struct ChannelDetailView: View {
                     }
                 }
             }
-            if let error { Text(error).font(.system(size: 13)).foregroundStyle(Theme.error) }
+            if let error {
+                Text(error).font(.system(size: 13)).foregroundStyle(Theme.error)
+            } else if !channel.members.isEmpty {
+                recipientLine(channel)
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(placeholder(channel), text: $draft, axis: .vertical)
                     .lineLimit(1...6)
@@ -311,6 +317,23 @@ struct ChannelDetailView: View {
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
         .background(Theme.panel)
         .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+    }
+
+    /// Who the message will go to, as the Mac picks them: the chips, else @mentions, else every project. Every
+    /// project of a bigger channel is shown in the attention color, since each one uses its account's usage.
+    private func recipientLine(_ channel: RemoteChannel) -> some View {
+        let members = channel.members
+        let mentioned = ChannelNames.mentioned(in: draft, members: members, name: \.name)
+        let to = !targets.isEmpty ? members.filter { targets.contains($0.projectID) }
+            : (mentioned.isEmpty ? members : mentioned)
+        let everyone = to.count == members.count && members.count > 1
+        let text = everyone
+            ? "To all \(members.count) projects" + (members.count > 2 ? ": each uses its account's usage. Pick projects or @name one to narrow it." : "")
+            : "To " + to.map(\.name).joined(separator: ", ")
+        return Text(text)
+            .font(.system(size: 12.5))
+            .foregroundStyle(everyone && members.count > 2 ? Theme.attention : Theme.faint)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func placeholder(_ channel: RemoteChannel) -> String {
@@ -414,6 +437,20 @@ struct ChannelEditorView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var confirmDelete = false
+    /// Set once you flip the switch; until then the Mac's default applies (off when profiles are mixed).
+    @State private var agentsCanMessage: Bool?
+    @State private var original: Set<UUID> = []
+
+    private var crossProfile: Bool {
+        let profiles = client.snapshot?.projects.filter { picked.contains($0.id) }.map(\.profileID) ?? []
+        return Set(profiles).count > 1
+    }
+
+    private var relayOn: Bool {
+        if let agentsCanMessage { return agentsCanMessage }
+        if let channelID, Set(picked) == original, let saved = client.channel(channelID)?.agentsCanMessage { return saved }
+        return !crossProfile
+    }
 
     var body: some View {
         let snapshot = client.snapshot
@@ -449,6 +486,32 @@ struct ChannelEditorView: View {
                         }
                     }
                 }
+                if crossProfile {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.attention)
+                        Text("These projects are in different profiles, so they use different Claude accounts. "
+                             + "Your messages, and agents' replies when they message each other, are shared across "
+                             + "those accounts. Keep client work in its own channel.")
+                            .font(.system(size: 14)).foregroundStyle(Theme.fg)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Theme.attention.opacity(0.14)))
+                }
+                Toggle(isOn: Binding(get: { relayOn }, set: { agentsCanMessage = $0 })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Agents Can Message Each Other").font(.system(size: 15.5, weight: .medium)).foregroundStyle(Theme.fg)
+                        Text("A reply that @mentions another project here is passed to its agent, a few times per "
+                             + "message you send. Each one uses that account's usage."
+                             + (crossProfile ? " Off by default when profiles are mixed." : ""))
+                            .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .tint(Theme.accent)
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Theme.pane))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
                 Text("Each project gets its own Claude session for this channel on your Mac, on its profile's account.")
                     .font(.system(size: 13)).foregroundStyle(Theme.faint)
                 if let error { Text(error).font(.system(size: 14)).foregroundStyle(Theme.error) }
@@ -473,6 +536,7 @@ struct ChannelEditorView: View {
             if let channelID, let c = client.channel(channelID) {
                 name = c.name
                 picked = c.members.map(\.projectID)
+                original = Set(picked)
             }
         }
     }
@@ -503,7 +567,8 @@ struct ChannelEditorView: View {
         error = nil
         Task {
             do {
-                try await client.perform(.channelSave(channelID: channelID, name: name, projectIDs: picked))
+                try await client.perform(.channelSave(channelID: channelID, name: name, projectIDs: picked,
+                                                      agentsCanMessage: agentsCanMessage))
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 done(false)
             } catch {

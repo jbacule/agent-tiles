@@ -15,7 +15,11 @@ extension ControlTools {
                  "Create a channel from projects (any profiles). Each project gets its own Claude session for it with the "
                     + "first message to that project, on its profile's account.",
                  ["name": string("Channel name, such as client-x."),
-                  "project_ids": ["type": "array", "items": ["type": "string"], "description": "Projects (from list_projects)."]],
+                  "project_ids": ["type": "array", "items": ["type": "string"], "description": "Projects (from list_projects)."],
+                  "agents_can_message": ["type": "boolean",
+                                         "description": "Whether an agent's @mention passes its reply to another project's agent. "
+                                            + "Default: on, or off when the projects are in different profiles (accounts). "
+                                            + "Turn it on for mixed profiles only when the user asks."]],
                  required: ["name", "project_ids"]),
             tool("read_channel",
                  "Read a channel's messages, oldest first: what was posted (by the user or the Assistant), each agent's "
@@ -61,7 +65,8 @@ extension ControlTools {
             ids.append(id)
         }
         guard !ids.isEmpty else { return .failure(Failure(message: "project_ids is empty.")) }
-        let channel = ChannelHub.shared.create(name: name, projectIDs: ids)
+        let channel = ChannelHub.shared.create(name: name, projectIDs: ids,
+                                               agentsCanMessage: args["agents_can_message"] as? Bool)
         return .success(["channel": channelInfo(channel, store)])
     }
 
@@ -163,6 +168,8 @@ extension ControlTools {
                         "agent_id": agent?.id.uuidString ?? NSNull(),
                         "state": agent.map { channelStateName($0.state) } ?? "no_session"]
             },
+            "agents_can_message": hub.agentsCanMessage(c),
+            "mixed_profiles": hub.spansProfiles(c),
             "messages": c.messages.filter { $0.kind != .note }.count,
             "last_activity": c.messages.last.map { ISO8601DateFormatter().string(from: $0.date) } ?? NSNull(),
         ]

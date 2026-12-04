@@ -11,6 +11,13 @@ struct Channel: Codable, Identifiable, Equatable {
     /// the terminal ends or the app restarts.
     var sessions: [String: String] = [:]
     var messages: [ChannelMessage] = []
+    /// Whether an agent's @mention passes its reply to another project's agent. Nil: on unless the channel's
+    /// projects are in more than one profile (replies would cross accounts, often clients). Optional, like the
+    /// fields below, so channels saved before it still load.
+    var agentsCanMessage: Bool?
+    /// The end record of the last turn posted, per Claude session (`ChannelHub.postedTurn`), so a restart
+    /// neither posts a reply twice nor skips one that finished while the app was closed.
+    var postedTurns: [String: String]?
 }
 
 /// Channels: groups of projects you message together, from the Mac (`ChannelsView`) or the phone
@@ -32,15 +39,18 @@ final class ChannelHub {
     private(set) var revision = 0
 
     @ObservationIgnored private weak var store: AppStore?
-    /// The end record (`turn_duration` uuid) of the last turn posted, per Claude session.
+    /// The end record (`turn_duration` uuid) of the last turn posted, per Claude session. Saved in each channel's
+    /// `postedTurns`.
     @ObservationIgnored private var postedTurn: [String: String] = [:]
 
     static let messageLimit = 300
     /// How many replies agents may pass to each other after one of your messages, so two agents can't keep
-    /// answering each other forever. Your next message starts a new count.
-    static let relayLimit = 8
+    /// answering each other (and spending usage) for long. Your next message starts a new count.
+    static let relayLimit = 4
     /// Relays left per channel; -1 once the limit was hit and noted.
     @ObservationIgnored private var relaysLeft: [UUID: Int] = [:]
+    /// Channel messages waiting for you to finish the line you're typing in that terminal, per terminal.
+    @ObservationIgnored private var held: [UUID: [String]] = [:]
 
     static func install(on store: AppStore) {
         shared.store = store
@@ -51,6 +61,7 @@ final class ChannelHub {
         store.turnObservers.append { terminal in
             MainActor.assumeIsolated { shared.turnEnded(terminal) }
         }
+        TerminalTyping.install()
     }
 
     // MARK: Lookups
@@ -74,6 +85,24 @@ final class ChannelHub {
         return t
     }
 
+    /// Whether the channel's projects are in more than one profile (so more than one Claude account).
+    func spansProfiles(_ channel: Channel) -> Bool {
+        Set(members(of: channel).map(\.profileID)).count > 1
+    }
+
+    /// Whether agents' @mentions are passed on in this channel (see `Channel.agentsCanMessage`).
+    func agentsCanMessage(_ channel: Channel) -> Bool {
+        channel.agentsCanMessage ?? !spansProfiles(channel)
+    }
+
+    /// Who a message goes to, as `send` picks them: `targets` when given, else @mentions, else every project.
+    func recipients(of text: String, in channel: Channel, targets: Set<UUID>) -> [Project] {
+        let members = members(of: channel)
+        if !targets.isEmpty { return members.filter { targets.contains($0.id) } }
+        let mentioned = ChannelNames.mentioned(in: text, members: members, name: \.name)
+        return mentioned.isEmpty ? members : mentioned
+    }
+
     /// The channel and project a terminal is working for.
     func membership(of terminalID: UUID) -> (channel: UUID, project: UUID)? {
         for (channelID, projects) in live {
@@ -93,15 +122,21 @@ final class ChannelHub {
     // MARK: Editing
 
     @discardableResult
-    func create(name: String, projectIDs: [UUID]) -> Channel {
+    func create(name: String, projectIDs: [UUID], agentsCanMessage: Bool? = nil) -> Channel {
         var c = Channel(name: uniqueName(ChannelNames.clean(name)), projectIDs: unique(projectIDs))
+        c.agentsCanMessage = agentsCanMessage
         c.messages.append(ChannelMessage(kind: .note, text: "Channel created" + projectList(c.projectIDs, prefix: " with ")))
+        if !self.agentsCanMessage(c) {
+            c.messages.append(ChannelMessage(kind: .note, text: "Agents can't message each other here"
+                + (spansProfiles(c) ? " (its projects use different accounts)" : "") + ". Turn it on in Edit Channel."))
+        }
         channels.append(c)
         save()
         return c
     }
 
-    func update(_ id: UUID, name: String, projectIDs: [UUID]) {
+    /// `agentsCanMessage` nil leaves the setting as it is.
+    func update(_ id: UUID, name: String, projectIDs: [UUID], agentsCanMessage: Bool? = nil) {
         guard let i = channels.firstIndex(where: { $0.id == id }) else { return }
         let clean = ChannelNames.clean(name)
         let ids = unique(projectIDs)
@@ -121,6 +156,12 @@ final class ChannelHub {
                 channels[i].sessions[p.uuidString] = nil
                 live[id]?[p] = nil
             }
+        }
+        let wasOn = self.agentsCanMessage(old)
+        if let agentsCanMessage { channels[i].agentsCanMessage = agentsCanMessage }
+        let isOn = self.agentsCanMessage(channels[i])
+        if isOn != wasOn {
+            note(i, isOn ? "Agents can now message each other with @name." : "Agents can no longer message each other.")
         }
         save()
     }
@@ -148,15 +189,8 @@ final class ChannelHub {
         guard let store, let i = channels.firstIndex(where: { $0.id == channelID }) else { return "That channel was deleted." }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\r", with: "")
         guard !text.isEmpty else { return "The message is empty." }
-        let members = members(of: channels[i])
-        guard !members.isEmpty else { return "Add a project to this channel first." }
-        var to = members
-        if let targets, !targets.isEmpty {
-            to = members.filter { targets.contains($0.id) }
-        } else {
-            let mentioned = ChannelNames.mentioned(in: text, members: members, name: \.name)
-            if !mentioned.isEmpty { to = mentioned }
-        }
+        guard !members(of: channels[i]).isEmpty else { return "Add a project to this channel first." }
+        let to = recipients(of: text, in: channels[i], targets: Set(targets ?? []))
         guard !to.isEmpty else { return "None of those projects are in this channel." }
 
         append(ChannelMessage(kind: .user, text: text, targets: to.map(\.name), from: from), at: i)
@@ -180,6 +214,15 @@ final class ChannelHub {
                 PromptQueue.shared.add(framed, to: t.id)
                 return "waiting on your answer; the message is sent after this turn."
             default:
+                // Typing it now would mix it into the line you're writing in that terminal, or be lost while a
+                // session restored at launch is still loading (its Return arrives before Claude reads input).
+                let typing = TerminalTyping.shared.hasDraft(t.id)
+                if typing || !isReady(t.id) || held[t.id] != nil {
+                    let first = held[t.id] == nil
+                    held[t.id, default: []].append(framed)
+                    if first { sendHeldWhenFree(t.id, waitedForStart: !isReady(t.id)) }
+                    return typing ? "you're typing in its terminal; the message is sent once you send or clear that line." : nil
+                }
                 // While it works, Claude Code queues the message and reads it at its next step.
                 TerminalPrompt.send(framed, to: t.id)
                 return nil
@@ -198,6 +241,43 @@ final class ChannelHub {
         return nil
     }
 
+    /// When the app launched: sessions restored then are given time to load before anything is typed into them.
+    @ObservationIgnored private let launchedAt = Date.now
+
+    /// Whether Claude in this terminal can take typed input: its session has reported in through a hook, or (for
+    /// terminals without hooks) the app has been open long enough for restored sessions to load.
+    private func isReady(_ terminalID: UUID) -> Bool {
+        AgentMonitoring.hookTerminals.contains(terminalID) || Date.now.timeIntervalSince(launchedAt) > 20
+    }
+
+    /// Sends the messages held for a terminal once it's ready and you've sent or cleared the line you were typing
+    /// there (or stopped typing for a while), checking every 2 seconds. After waiting for a session to load, it
+    /// gives Claude a moment more to show its input box.
+    private func sendHeldWhenFree(_ terminalID: UUID, waitedForStart: Bool) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, let list = self.held[terminalID], !list.isEmpty else { return }
+            guard let t = self.store?.terminals[terminalID] else {
+                self.held[terminalID] = nil
+                return
+            }
+            if TerminalTyping.shared.hasDraft(terminalID) || !self.isReady(terminalID) {
+                self.sendHeldWhenFree(terminalID, waitedForStart: waitedForStart || !self.isReady(terminalID))
+                return
+            }
+            if waitedForStart {
+                self.sendHeldWhenFree(terminalID, waitedForStart: false)
+                return
+            }
+            self.held[terminalID] = nil
+            // Spaced out: each is pasted, then Return 0.3 s later.
+            for (k, text) in list.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Double(k) * 0.8) {
+                    if t.state == .needsYou { PromptQueue.shared.add(text, to: terminalID) } else { TerminalPrompt.send(text, to: terminalID) }
+                }
+            }
+        }
+    }
+
     /// `[#name] message`. A new session first learns what the channel is and who else is in it.
     private func frame(_ text: String, channel: Channel, project: Project, first: Bool) -> String {
         let tag = "[#\(channel.name)]"
@@ -207,7 +287,7 @@ final class ChannelHub {
         var intro = "You're the \(project.name) agent in the Agent Tiles channel #\(channel.name)."
         if !others.isEmpty { intro += " The other projects in it, each with its own agent: \(others.joined(separator: ", "))." }
         intro += " Messages from the channel start with \(tag). Your final reply each turn is posted back to the channel, so end with a short summary."
-        if let example = members(of: channel).first(where: { $0.id != project.id }) {
+        if agentsCanMessage(channel), let example = members(of: channel).first(where: { $0.id != project.id }) {
             intro += " To ask another project's agent something or hand it work, write @ and its name in your reply "
                 + "(for example @\(example.name)): your whole reply is passed to it, and its answer comes back to you "
                 + "the same way. Mention a project only when you want it to act or answer."
@@ -263,10 +343,16 @@ final class ChannelHub {
                     }
                     guard let last = new.last else { return }
                     hub.postedTurn[sessionID] = last.end
+                    if let i = hub.channels.firstIndex(where: { $0.id == channelID }) {
+                        hub.channels[i].postedTurns = (hub.channels[i].postedTurns ?? [:])
+                            .filter { $0.key == sessionID || hub.channels[i].sessions.values.contains($0.key) }
+                            .merging([sessionID: last.end]) { $1 }
+                    }
                     for turn in new {
                         guard let text = turn.text else { continue }
                         hub.post(text, terminalID: terminalID, channelID: channelID, projectID: projectID)
                     }
+                    hub.save()
                 }
             }
         }
@@ -291,6 +377,7 @@ final class ChannelHub {
     /// The other projects an agent's reply @mentions (outside code), within the channel's relay budget, and whether
     /// this reply is the one that ran out of budget (to note once).
     private func relayTargets(_ text: String, from projectID: UUID, at i: Int) -> ([Project], stopped: Bool) {
+        guard agentsCanMessage(channels[i]) else { return ([], false) }
         let others = members(of: channels[i]).filter { $0.id != projectID }
         let to = ChannelNames.mentioned(in: ChannelNames.withoutCode(text), members: others, name: \.name)
         guard !to.isEmpty else { return ([], false) }
@@ -328,9 +415,11 @@ final class ChannelHub {
                 },
                 lastMessage: last.map { m in
                     let line = m.text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-                    let who = m.kind == .agent ? (m.project ?? "") + ": " : "You: "
+                    let who = m.kind == .agent ? (m.project ?? "") + ": " : (m.from ?? "You") + ": "
                     return who + (line.count > 120 ? String(line.prefix(119)) + "…" : line)
                 },
+                agentsCanMessage: agentsCanMessage(c),
+                crossProfile: spansProfiles(c),
                 lastDate: last?.date)
         }
     }
@@ -387,6 +476,7 @@ final class ChannelHub {
         guard let data = try? Data(contentsOf: url),
               let list = try? decoder.decode([Channel].self, from: data) else { return }
         channels = list
+        for c in list { postedTurn.merge(c.postedTurns ?? [:]) { $1 } }
     }
 }
 

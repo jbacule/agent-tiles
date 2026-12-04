@@ -7,8 +7,22 @@ struct InspectorView: View {
     @Environment(WindowContext.self) private var context
     @Environment(\.openWindow) private var openWindow
 
+    /// Agents, minus channel sessions that don't need you: those show as one row per channel (`channelRows`).
     private var agents: [TerminalSession] {
         store.agents(in: context.inspectorShowsAllProfiles ? nil : context.profileID)
+            .filter { $0.state == .needsYou || ChannelHub.shared.membership(of: $0.id) == nil }
+    }
+
+    /// Channels with running sessions that aren't in `agents`, and those sessions.
+    private var channelRows: [(Channel, [TerminalSession])] {
+        let hub = ChannelHub.shared
+        let hidden = store.agents(in: context.inspectorShowsAllProfiles ? nil : context.profileID)
+            .filter { $0.state != .needsYou }
+            .compactMap { t in hub.membership(of: t.id).map { ($0.channel, t) } }
+        return hub.channels.compactMap { c in
+            let sessions = hidden.filter { $0.0 == c.id }.map(\.1)
+            return sessions.isEmpty ? nil : (c, sessions)
+        }
     }
 
     /// Tally tile the user clicked to show only that state; nil shows every group.
@@ -56,6 +70,14 @@ struct InspectorView: View {
                                       isFocused: t.id == focusedID,
                                       showProfile: { showProfile(of: t) })
                                 .padding(.bottom, 6)
+                        }
+                    }
+                    let channels = filter == nil ? channelRows : []
+                    if !channels.isEmpty {
+                        GroupHeader(title: "Channels", count: channels.count, action: nil)
+                        ForEach(channels, id: \.0.id) { channel, sessions in
+                            InspectorChannelRow(channel: channel, sessions: sessions)
+                                .padding(.bottom, 4)
                         }
                     }
                 }
@@ -238,6 +260,39 @@ private struct TallyTile: View {
         .help(selected ? "Show all agents" : "Show only \(label.lowercased())")
         .accessibilityLabel("\(count) \(label)")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A channel's running sessions as one card: how many are working or done, click to open the channel.
+private struct InspectorChannelRow: View {
+    @Environment(AppStore.self) private var store
+    let channel: Channel
+    let sessions: [TerminalSession]
+    @State private var hovering = false
+
+    var body: some View {
+        let working = sessions.filter { $0.state == .working }.count
+        let done = sessions.filter { $0.state == .done }.count
+        let detail = [working > 0 ? "\(working) working" : nil, done > 0 ? "\(done) done" : nil,
+                      "\(sessions.count) session\(sessions.count == 1 ? "" : "s")"].compactMap { $0 }
+        Button { ChannelsPanel.show(store: store, channelID: channel.id) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "number").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(channel.name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.fg).lineLimit(1)
+                    Text(detail.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(Theme.faint)
+                }
+                Spacer(minLength: 4)
+                if working > 0 { StateDot(state: .working, size: 7) }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 8).fill(hovering ? Theme.raise : Theme.pane))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Open #\(channel.name)")
     }
 }
 
