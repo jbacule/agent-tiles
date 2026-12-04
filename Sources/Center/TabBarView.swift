@@ -24,7 +24,11 @@ struct TabBarView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
                     ForEach(workspace.tabs) { tab in
-                        TabItemView(tab: tab, isActive: tab.id == workspace.activeTabID, profileID: profileID)
+                        TabItemView(tab: tab, isActive: context.activeChannel == nil && tab.id == workspace.activeTabID,
+                                    profileID: profileID)
+                    }
+                    ForEach(context.channelTabs.compactMap(ChannelHub.shared.channel)) { channel in
+                        ChannelTabItemView(channel: channel, isActive: context.activeChannel == channel.id)
                     }
                     Button { store.newShell(inProfile: profileID, mode: .newTab) } label: {
                         Image(systemName: "plus").font(.system(size: 13))
@@ -103,8 +107,67 @@ struct TabBarView: View {
     }
 }
 
+/// A channel open in the center: `#name`, its agents' state dots, and a close button. Closing only closes the tab.
+private struct ChannelTabItemView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(WindowContext.self) private var context
+    let channel: Channel
+    let isActive: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        let hub = ChannelHub.shared
+        let states = hub.members(of: channel).compactMap { hub.agent(channelID: channel.id, projectID: $0.id)?.state }
+        CappedWidthLayout(maxWidth: 220) {
+            HStack(spacing: 7) {
+                Image(systemName: "number")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(isActive ? Theme.accent : Theme.faint)
+                if states.contains(.needsYou) {
+                    StateDot(state: .needsYou, size: 7)
+                } else if states.contains(.working) {
+                    StateDot(state: .working, size: 7)
+                }
+                Text(channel.name)
+                    .font(.system(size: 12.5))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Button { context.closeChannel(channel.id) } label: {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+                }
+                .buttonStyle(IconButtonStyle(size: 20))
+                .opacity(isActive || hovering ? 0.8 : 0)
+                .help("Close channel tab; its sessions keep running")
+            }
+            .foregroundStyle(isActive || hovering ? Theme.fg : Theme.muted)
+            .padding(.leading, 12)
+            .padding(.trailing, 8)
+            .frame(maxHeight: .infinity)
+        }
+        .frame(maxHeight: .infinity)
+        .frame(height: 36)
+        .background(isActive ? Theme.bg : ThemeColor.clear)
+        .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
+        .contentShape(Rectangle())
+        .onTapGesture { context.activeChannel = channel.id }
+        .onHover { hovering = $0 }
+        .help("#\(channel.name)")
+        .themedContextMenu {
+            [
+                .button("Open in Separate Window", icon: "rectangle.on.rectangle") {
+                    context.closeChannel(channel.id)
+                    ChannelsPanel.show(store: store, channelID: channel.id)
+                },
+                .divider,
+                .button("Close Tab", icon: "xmark") { context.closeChannel(channel.id) },
+            ]
+        }
+    }
+}
+
 private struct TabItemView: View {
     @Environment(AppStore.self) private var store
+    @Environment(WindowContext.self) private var context
     let tab: WorkspaceTab
     let isActive: Bool
     let profileID: UUID
@@ -129,7 +192,10 @@ private struct TabItemView: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { store.selectTab(tab.id, in: profileID) }
+        .onTapGesture {
+            context.activeChannel = nil
+            store.selectTab(tab.id, in: profileID)
+        }
         .onHover { hovering = $0 }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onDrag { WorkspaceDrag.begin(.tab(tab.id), profileID: profileID) }

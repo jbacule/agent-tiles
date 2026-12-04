@@ -146,6 +146,13 @@ private struct WindowContent: View {
         .onReceive(NotificationCenter.default.publisher(for: .agentTilesSwitchProfile)) { note in
             if let id = note.object as? UUID { switchFromOutside(id) }
         }
+        // "Open in Window" from the Channels panel: the window the user was last in shows the channel.
+        .onReceive(NotificationCenter.default.publisher(for: .agentTilesOpenChannelInWindow)) { note in
+            guard let id = note.object as? UUID, isSwitcher else { return }
+            context.openChannel(id)
+            NSApplication.shared.activate()
+            openWindow(value: context.profileID)
+        }
     }
 
     /// A notification was clicked. Exactly one window acts: the one already showing the terminal's profile,

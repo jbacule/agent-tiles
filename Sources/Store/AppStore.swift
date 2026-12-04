@@ -44,6 +44,15 @@ final class AppStore {
     /// Called each time Claude ends a turn (its Stop hook), even when the terminal was already done: a message
     /// Claude Code had queued runs as a turn of its own right after, without a state change in between.
     @ObservationIgnored var turnObservers: [(TerminalSession) -> Void] = []
+
+    /// The last time something asked to show a terminal (`focus`): a window showing a channel in its center
+    /// switches back to its terminals (`WorkspaceView`). Each request is new, even for the same terminal.
+    struct FocusRequest: Equatable {
+        let id = UUID()
+        let terminalID: UUID
+        let profileID: UUID
+    }
+    private(set) var lastFocusRequest: FocusRequest?
     /// Opens a window for a profile. Set by `WindowRoot` (SwiftUI's `openWindow` only exists in views), so code
     /// outside a view (the MCP control server) can show a profile that has no window.
     @ObservationIgnored var openProfileWindow: ((UUID) -> Void)?
@@ -238,6 +247,7 @@ final class AppStore {
 
     func focus(_ terminalID: UUID) {
         guard let t = terminals[terminalID] else { return }
+        lastFocusRequest = FocusRequest(terminalID: terminalID, profileID: t.profileID)
         var ws = workspace(t.profileID)
         if let tab = ws.tabs.first(where: { $0.layout.contains(terminalID) }) {
             ws.activeTabID = tab.id

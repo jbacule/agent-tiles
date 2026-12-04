@@ -80,7 +80,34 @@ final class WindowContext {
         didSet { UserDefaults.standard.set(inspectorTab.rawValue, forKey: "window.inspectorTab") }
     }
 
-    init(profileID: UUID) { self.profileID = profileID }
+    /// Channels open as tabs after the terminal tabs (remembered, like the panels), and the one filling the center
+    /// instead of the terminals, if any.
+    var channelTabs: [UUID] = (UserDefaults.standard.stringArray(forKey: "window.channelTabs") ?? []).compactMap(UUID.init) {
+        didSet { UserDefaults.standard.set(channelTabs.map(\.uuidString), forKey: "window.channelTabs") }
+    }
+    var activeChannel: UUID?
+
+    /// Shows a channel in the center, adding its tab if it isn't open.
+    func openChannel(_ id: UUID) {
+        if !channelTabs.contains(id) { channelTabs.append(id) }
+        activeChannel = id
+    }
+
+    func closeChannel(_ id: UUID) {
+        channelTabs.removeAll { $0 == id }
+        if activeChannel == id { activeChannel = nil }
+    }
+
+    init(profileID: UUID) {
+        self.profileID = profileID
+        #if DEBUG
+        // Testing: `defaults write <bundle id> debug.openChannel <channel id>` opens it in the next window.
+        if let raw = UserDefaults.standard.string(forKey: "debug.openChannel"), let id = UUID(uuidString: raw) {
+            UserDefaults.standard.removeObject(forKey: "debug.openChannel")
+            openChannel(id)
+        }
+        #endif
+    }
 }
 
 extension FocusedValues {

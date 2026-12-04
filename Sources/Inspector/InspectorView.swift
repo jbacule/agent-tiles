@@ -265,7 +265,7 @@ private struct TallyTile: View {
 
 /// A channel's running sessions as one card: how many are working or done, click to open the channel.
 private struct InspectorChannelRow: View {
-    @Environment(AppStore.self) private var store
+    @Environment(WindowContext.self) private var context
     let channel: Channel
     let sessions: [TerminalSession]
     @State private var hovering = false
@@ -275,7 +275,7 @@ private struct InspectorChannelRow: View {
         let done = sessions.filter { $0.state == .done }.count
         let detail = [working > 0 ? "\(working) working" : nil, done > 0 ? "\(done) done" : nil,
                       "\(sessions.count) session\(sessions.count == 1 ? "" : "s")"].compactMap { $0 }
-        Button { ChannelsPanel.show(store: store, channelID: channel.id) } label: {
+        Button { context.openChannel(channel.id) } label: {
             HStack(spacing: 8) {
                 Image(systemName: "number").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 1) {

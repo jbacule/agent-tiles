@@ -49,8 +49,13 @@ struct AppCommands: Commands {
             Divider()
             item(.nextTab, enabled: tabCount > 1) { if let p = context?.profileID { store.selectTab(offset: 1, in: p) } }
             item(.previousTab, enabled: tabCount > 1) { if let p = context?.profileID { store.selectTab(offset: -1, in: p) } }
-            item(.closeTab, enabled: activeTabID != nil) {
-                if let tab = activeTabID, let p = context?.profileID { store.closeTab(tab, in: p) }
+            item(.closeTab, enabled: activeTabID != nil || context?.activeChannel != nil) {
+                // A channel showing in the center closes its own tab, not the terminal tab behind it.
+                if let channel = context?.activeChannel {
+                    context?.closeChannel(channel)
+                } else if let tab = activeTabID, let p = context?.profileID {
+                    store.closeTab(tab, in: p)
+                }
             }
             Menu("Go to Tab") {
                 ForEach(Array(ShortcutAction.tabs.enumerated()), id: \.element) { index, action in

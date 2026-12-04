@@ -11,7 +11,10 @@ struct WorkspaceView: View {
 
         VStack(spacing: 0) {
             TabBarView(profileID: profileID, workspace: ws)
-            if let tab = ws.activeTab {
+            if let channelID = context.activeChannel, ChannelHub.shared.channel(channelID) != nil {
+                ChannelCenterView(channelID: channelID)
+                    .id(channelID)
+            } else if let tab = ws.activeTab {
                 PaneTreeView(node: tab.maximizedPane.map { .pane(terminalID: $0) } ?? tab.layout,
                              tabID: tab.id, profileID: profileID,
                              activeTerminalID: ws.activeTerminalID)
@@ -25,6 +28,16 @@ struct WorkspaceView: View {
             }
         }
         .background(Theme.bg)
+        // Focusing a terminal from anywhere (a tab, the sidebar, a notification, a split) brings the terminals back.
+        .onChange(of: ws.activeTerminalID) { context.activeChannel = nil }
+        .onChange(of: ws.activeTabID) { context.activeChannel = nil }
+        .onChange(of: store.lastFocusRequest) { _, request in
+            if request?.profileID == profileID { context.activeChannel = nil }
+        }
+        // Deleted channels lose their tabs.
+        .onChange(of: ChannelHub.shared.channels.map(\.id)) { _, ids in
+            for id in context.channelTabs where !ids.contains(id) { context.closeChannel(id) }
+        }
     }
 }
 

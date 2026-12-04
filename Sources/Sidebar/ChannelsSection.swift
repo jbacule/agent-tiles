@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Sidebar list of channels (every profile's projects can be in one, so it doesn't follow the profile switcher).
-/// A row opens the channel in the Channels panel.
+/// A row opens the channel as a tab in this window's center.
 struct ChannelsSection: View {
     @Environment(AppStore.self) private var store
     @AppStorage("sidebar.channels.collapsed") private var collapsed = false
@@ -29,6 +29,7 @@ struct ChannelsSection: View {
 
 private struct SidebarChannelRow: View {
     @Environment(AppStore.self) private var store
+    @Environment(WindowContext.self) private var context
     let channel: Channel
 
     var body: some View {
@@ -36,7 +37,7 @@ private struct SidebarChannelRow: View {
         let members = hub.members(of: channel)
         let states = members.compactMap { hub.agent(channelID: channel.id, projectID: $0.id)?.state }
         let needsYou = states.filter { $0 == .needsYou }.count
-        Button { ChannelsPanel.show(store: store, channelID: channel.id) } label: {
+        Button { context.openChannel(channel.id) } label: {
             SidebarItemRow(systemImage: "number", title: channel.name) {
                 subline(members)
             } actions: {
@@ -60,7 +61,10 @@ private struct SidebarChannelRow: View {
         .help("Open #\(channel.name)")
         .themedContextMenu {
             [
-                .button("Open Channel", icon: "number") { ChannelsPanel.show(store: store, channelID: channel.id) },
+                .button("Open Channel", icon: "number") { context.openChannel(channel.id) },
+                .button("Open in Separate Window", icon: "rectangle.on.rectangle") {
+                    ChannelsPanel.show(store: store, channelID: channel.id)
+                },
                 .divider,
                 .button("Delete Channel", icon: "trash", destructive: true) { hub.delete(channel.id) },
             ]

@@ -29,8 +29,11 @@ struct ChannelsView: View {
                     }
                     .id(editing == .new ? "new" : selectedRaw)
                 } else if let channel = selected {
-                    ChannelDetail(channelID: channel.id) { editing = .channel(channel.id) }
-                        .id(channel.id)
+                    ChannelDetail(channelID: channel.id,
+                                  move: ("Open in Main Window", "macwindow", { ChannelsPanel.openInMainWindow(channel.id) })) {
+                        editing = .channel(channel.id)
+                    }
+                    .id(channel.id)
                 } else {
                     emptyState
                 }
@@ -161,6 +164,8 @@ private struct ChannelListRow: View {
 private struct ChannelDetail: View {
     @Environment(AppStore.self) private var store
     let channelID: UUID
+    /// Moves the channel between the Channels window and a tab in the main window's center (first in the … menu).
+    var move: (title: String, icon: String, action: () -> Void)?
     let onEdit: () -> Void
     @State private var hub = ChannelHub.shared
     @State private var draft = ""
@@ -203,7 +208,7 @@ private struct ChannelDetail: View {
             }
             Spacer(minLength: 0)
             ThemedMenu(items: {
-                [
+                (move.map { [.button($0.title, icon: $0.icon, action: $0.action), .divider] } ?? []) + [
                     .button("Edit Channel…", icon: "pencil", action: onEdit),
                     .button("Clear Messages", icon: "eraser", disabled: channel.messages.isEmpty) {
                         hub.clearMessages(channel.id)
@@ -381,6 +386,34 @@ private struct ChannelDetail: View {
         guard canSend(hub.members(of: channel)) else { return }
         error = hub.send(draft, to: channel.id, targets: targets.isEmpty ? nil : Array(targets))
         if error == nil { draft = "" }
+    }
+}
+
+// MARK: - In the Window
+
+/// A channel shown in the main window's center, as a tab next to the terminals (`WindowContext.channelTabs`).
+/// The same conversation as the Channels window, with its editor in place.
+struct ChannelCenterView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(WindowContext.self) private var context
+    let channelID: UUID
+    @State private var editing = false
+
+    var body: some View {
+        Group {
+            if editing {
+                ChannelEditor(channel: ChannelHub.shared.channel(channelID)) { _ in editing = false }
+            } else {
+                ChannelDetail(channelID: channelID,
+                              move: ("Open in Separate Window", "rectangle.on.rectangle", {
+                                  context.closeChannel(channelID)
+                                  ChannelsPanel.show(store: store, channelID: channelID)
+                              })) { editing = true }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Not into the safe area: the window runs under its hidden title bar, so it would paint over the tab bar.
+        .background(Theme.bg, ignoresSafeAreaEdges: [])
     }
 }
 

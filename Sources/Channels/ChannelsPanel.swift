@@ -16,6 +16,12 @@ final class ChannelsPanel: NSPanel {
         }
     }
 
+    /// Moves a channel from this window to a tab in the main window's center (the window you were last in).
+    static func openInMainWindow(_ channelID: UUID) {
+        shared?.orderOut(nil)
+        NotificationCenter.default.post(name: .agentTilesOpenChannelInWindow, object: channelID)
+    }
+
     /// Shows the window, on `channelID` when given.
     static func show(store: AppStore, channelID: UUID? = nil) {
         let panel = shared ?? make(store: store)
@@ -78,6 +84,8 @@ final class ChannelsPanel: NSPanel {
 
 extension Notification.Name {
     static let agentTilesShowChannel = Notification.Name("agentTilesShowChannel")
+    /// Object: a channel id. The window the user was last in opens it as a tab in its center.
+    static let agentTilesOpenChannelInWindow = Notification.Name("agentTilesOpenChannelInWindow")
 }
 
 /// Applies the theme of the last-used profile, like the Assistant.
