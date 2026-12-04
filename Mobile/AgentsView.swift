@@ -356,7 +356,8 @@ struct AgentRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raise))
                 if request.isQuestion {
-                    Text("Claude is asking a question. Answer it on your Mac.")
+                    Text(request.questions == nil ? "Claude is asking a question. Open it to answer in the terminal."
+                                                  : "Claude is asking a question. Open it to answer.")
                         .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 } else {
                     HStack(spacing: 8) {

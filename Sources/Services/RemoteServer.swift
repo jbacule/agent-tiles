@@ -366,13 +366,15 @@ final class RemoteServer {
             guard t.state == .needsYou, let pending = t.pendingPermission else {
                 return "The agent isn't waiting on a permission prompt anymore."
             }
-            guard !pending.isQuestion else { return "Questions are answered on the Mac." }
+            guard !pending.isQuestion else { return "Pick your answers to Claude's questions instead." }
             switch decision {
             case .allow: store.answer(t.id, .yes)
             case .allowAlways: store.answer(t.id, .yesDontAskAgain)
             case .deny: store.answer(t.id, .no)
             }
             return nil
+        case .answerQuestions(let agentID, let answers):
+            return QuestionAnswerer.answer(answers, for: agentID, store: store)
         case .sendPrompt(let agentID, let text):
             return sendPrompt(text, to: agentID, store: store)
         case .sendFiles(let agentID, let text, let files):
@@ -627,7 +629,13 @@ final class RemoteServer {
             var request: RemoteAgent.Request?
             if t.state == .needsYou, let p = t.pendingPermission {
                 request = .init(isQuestion: p.isQuestion,
-                                summary: p.questions?.first?.question ?? p.summary, message: p.message)
+                                summary: p.questions?.first?.question ?? p.summary, message: p.message,
+                                questions: p.questions.flatMap { qs in
+                                    qs.isEmpty ? nil : qs.map {
+                                        RemoteQuestion(header: $0.header, question: $0.question, options: $0.options,
+                                                       descriptions: $0.descriptions, multiSelect: $0.multiSelect)
+                                    }
+                                })
             }
             return RemoteAgent(id: t.id, profileID: t.profileID, projectID: t.projectID, project: project?.name ?? "",
                                title: t.title, branch: session?.gitBranch ?? project?.gitBranch,

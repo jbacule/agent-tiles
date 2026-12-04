@@ -151,6 +151,8 @@ struct AgentQuestion: Hashable {
     var question: String
     var options: [String]
     var multiSelect: Bool
+    /// One per option ("" when it has none).
+    var descriptions: [String] = []
 }
 
 /// How Claude answers a permission prompt. Raw values are the keys sent to the PTY.

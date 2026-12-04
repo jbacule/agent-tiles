@@ -64,7 +64,7 @@ struct HookEventTests {
         ]
         let qs = try #require(AgentMonitoring.questions(payload))
         #expect(qs == [AgentQuestion(header: "Storage", question: "Which DB?", options: ["SQLite", "Postgres"],
-                                     multiSelect: false)])
+                                     multiSelect: false, descriptions: ["local", ""])])
     }
 
     @Test func otherToolsHaveNoQuestions() {

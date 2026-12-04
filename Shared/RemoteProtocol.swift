@@ -110,12 +110,32 @@ struct RemoteAgent: Codable, Equatable, Identifiable, Sendable {
     var waiting: [String]?
 
     struct Request: Codable, Equatable, Sendable {
-        /// Questions are answered on the Mac; permissions can be answered here.
+        /// Claude is asking questions (`AskUserQuestion`), not asking to run a tool.
         var isQuestion: Bool
         /// e.g. `Bash(git push origin main)`, or the first question.
         var summary: String
         var message: String?
+        /// The questions, when the Mac knows them: answered with `RemoteAction.answerQuestions`. Nil from older
+        /// Macs, or when only the terminal shows them (answer there).
+        var questions: [RemoteQuestion]? = nil
     }
+}
+
+/// One question from Claude's `AskUserQuestion` tool.
+struct RemoteQuestion: Codable, Equatable, Sendable {
+    var header: String?
+    var question: String
+    var options: [String]
+    /// One per option ("" when it has none).
+    var descriptions: [String]?
+    var multiSelect: Bool
+}
+
+/// The answer to one `RemoteQuestion`: the chosen options (indexes) and/or your own text ("Type something").
+/// A single-select question takes one option, or text alone.
+struct RemoteQuestionAnswer: Codable, Equatable, Sendable {
+    var options: [Int]
+    var text: String?
 }
 
 /// One item of an agent's conversation.
@@ -196,6 +216,9 @@ enum RemoteAction: Codable, Sendable {
     /// The Mac answers an unknown phone with `RemoteMessage.enrolled` and its own key.
     case register(deviceID: String?)
     case answer(agentID: UUID, decision: RemoteDecision)
+    /// Answers every question of the agent's `AskUserQuestion` (one answer per question, in order) and submits them.
+    /// The Mac picks the choices in the terminal, as you would with the keyboard.
+    case answerQuestions(agentID: UUID, answers: [RemoteQuestionAnswer])
     /// Typed into the agent's terminal. While it's working Claude queues it for after the current turn.
     case sendPrompt(agentID: UUID, text: String)
     /// A prompt with files from the phone: the Mac saves them and types their paths before the text, like dropping

@@ -335,13 +335,14 @@ enum AgentMonitoring {
         let raw = input["questions"] as? [[String: Any]] ?? []
         return raw.compactMap { q in
             guard let text = q["question"] as? String, !text.isEmpty else { return nil }
-            let options = (q["options"] as? [Any] ?? []).compactMap { o -> String? in
-                if let s = o as? String { return s }
-                return (o as? [String: Any])?["label"] as? String
+            let options = (q["options"] as? [Any] ?? []).compactMap { o -> (String, String)? in
+                if let s = o as? String { return (s, "") }
+                guard let o = o as? [String: Any], let label = o["label"] as? String else { return nil }
+                return (label, o["description"] as? String ?? "")
             }
             let header = (q["header"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            return AgentQuestion(header: header, question: text, options: options,
-                                 multiSelect: q["multiSelect"] as? Bool ?? false)
+            return AgentQuestion(header: header, question: text, options: options.map(\.0),
+                                 multiSelect: q["multiSelect"] as? Bool ?? false, descriptions: options.map(\.1))
         }
     }
 

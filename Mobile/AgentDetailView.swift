@@ -281,7 +281,21 @@ struct AgentDetailView: View {
         .overlay(alignment: .top) { Theme.line.frame(height: 1) }
     }
 
+    @ViewBuilder
     private func requestCard(_ agent: RemoteAgent, _ request: RemoteAgent.Request) -> some View {
+        if let questions = request.questions, !questions.isEmpty {
+            QuestionForm(questions: questions, busy: busy || client.status != .connected) { answers in
+                run(.answerQuestions(agentID: agent.id, answers: answers))
+            } decline: {
+                run(.input(agentID: agent.id, data: Data([0x1b])))
+            }
+            .card(padding: 12, highlight: Theme.attention.opacity(0.55))
+        } else {
+            permissionCard(agent, request)
+        }
+    }
+
+    private func permissionCard(_ agent: RemoteAgent, _ request: RemoteAgent.Request) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel(title: request.isQuestion ? "Claude Is Asking" : "Permission Request")
             Text(request.summary)
@@ -293,8 +307,17 @@ struct AgentDetailView: View {
                 Text(message).font(.system(size: 13)).foregroundStyle(Theme.muted).lineLimit(3)
             }
             if request.isQuestion {
-                Text("Questions are answered on your Mac, where you can see every option.")
-                    .font(.system(size: 13)).foregroundStyle(Theme.muted)
+                // An older Mac, or questions only the terminal shows: answer them there.
+                HStack(spacing: 8) {
+                    Text(mode == .terminal ? "Answer in the terminal above: tap it, then type the option's number."
+                                           : "Answer these in the terminal view.")
+                        .font(.system(size: 13)).foregroundStyle(Theme.muted)
+                    Spacer(minLength: 0)
+                    if mode == .chat {
+                        Button("Open Terminal") { mode = .terminal }
+                            .buttonStyle(TileButtonStyle(compact: true))
+                    }
+                }
             } else {
                 HStack(spacing: 8) {
                     Button("Deny") { run(.answer(agentID: agent.id, decision: .deny)) }
