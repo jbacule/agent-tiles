@@ -9,9 +9,20 @@ struct AgentsView: View {
     @State private var showNewSession = false
     @State private var showSettings = false
     @State private var showUsage = false
-    @State private var channelsSheet: ChannelsSheet?
+    /// Channel pages pushed over this screen (`ChannelRoute`).
+    @State private var path: [ChannelRoute] = []
 
     var body: some View {
+        NavigationStack(path: $path) {
+            home
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: ChannelRoute.self) { route in
+                    ChannelRouteView(route: route, path: $path)
+                }
+        }
+    }
+
+    private var home: some View {
         VStack(spacing: 0) {
             header
             ScrollView {
@@ -50,11 +61,6 @@ struct AgentsView: View {
                 .presentationDetents([.medium, .large])
                 .presentationBackground { Theme.panel }
         }
-        .sheet(item: $channelsSheet) { sheet in
-            ChannelsView(start: sheet.start)
-                .presentationDetents([.large])
-                .presentationBackground { Theme.panel }
-        }
         .sheet(isPresented: $showSettings) {
             MobileSettingsView()
                 .presentationBackground { Theme.panel }
@@ -66,11 +72,11 @@ struct AgentsView: View {
         .onAppear {
             let open = ProcessInfo.processInfo.environment["AGENT_TILES_OPEN"]
             if open == "usage" { showUsage = true }
-            if open == "channels" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { openChannels(.list) } }
+            if open == "channels" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { path = [.list] } }
             // `=new-channel` the channel editor, `=channel:<id>` a channel.
-            if open == "new-channel" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { openChannels(.newChannel) } }
+            if open == "new-channel" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { path = [.new] } }
             if let open, open.hasPrefix("channel:"), let id = UUID(uuidString: String(open.dropFirst(8))) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { openChannels(.channel(id)) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { path = [.channel(id)] }
             }
             if open == "settings" {
                 // After the first snapshot, so learned addresses show.
@@ -112,7 +118,7 @@ struct AgentsView: View {
                 UsageRingButton(percent: percent) { showUsage = true }
             }
             if client.snapshot?.channels != nil {
-                iconButton("number", label: "Channels") { openChannels(.list) }
+                iconButton("number", label: "Channels") { path = [.list] }
             }
             iconButton("plus", label: "New Session") { showNewSession = true }
                 .disabled(client.status != .connected)
@@ -230,10 +236,6 @@ struct AgentsView: View {
 
     // MARK: Channels
 
-    private func openChannels(_ start: ChannelsStart) {
-        channelsSheet = ChannelsSheet(start: start)
-    }
-
     /// The most recently active channels (they span profiles, so the profile chips don't filter them).
     /// A card opens the channel.
     @ViewBuilder private func channelsSection(_ channels: [RemoteChannel]) -> some View {
@@ -241,7 +243,7 @@ struct AgentsView: View {
             HStack {
                 SectionLabel(title: "Channels", count: channels.isEmpty ? nil : channels.count)
                 Button(channels.isEmpty ? "New Channel" : "See All") {
-                    openChannels(channels.isEmpty ? .newChannel : .list)
+                    path = [channels.isEmpty ? .new : .list]
                 }
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
                 .disabled(channels.isEmpty && client.status != .connected)
@@ -252,7 +254,7 @@ struct AgentsView: View {
             }
             // The three most recently active; See All has the rest.
             ForEach(channels.sorted { ($0.lastDate ?? .distantPast) > ($1.lastDate ?? .distantPast) }.prefix(3)) { c in
-                Button { openChannels(.channel(c.id)) } label: { ChannelCard(channel: c) }
+                Button { path = [.channel(c.id)] } label: { ChannelCard(channel: c) }
                     .buttonStyle(.plain)
             }
         }
@@ -303,13 +305,6 @@ struct AgentsView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 40)
     }
-}
-
-/// The Channels sheet and where it opens. An item (not a flag and a separate start value), so the sheet always
-/// gets the start it was opened with.
-private struct ChannelsSheet: Identifiable {
-    let id = UUID()
-    let start: ChannelsStart
 }
 
 /// `sheet(item:)` needs an Identifiable value.

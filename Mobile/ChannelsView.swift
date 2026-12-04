@@ -1,80 +1,98 @@
 import SwiftUI
 
-/// Channels on the Mac: groups of projects messaged together. Opened from the agents screen's header.
-struct ChannelsView: View {
-    @Environment(RemoteClient.self) private var client
-    @Environment(\.dismiss) private var dismiss
-    @State private var path: [UUID] = []
-    @State private var editing: EditorRef?
-    /// What to open on appearing: a channel, or the new-channel editor (from the home screen).
-    var start: ChannelsStart = .list
+/// Channel pages, pushed onto the agents screen's navigation stack (no sheets): the list, a channel, and the
+/// editor for a new or existing channel.
+enum ChannelRoute: Hashable {
+    case list
+    case channel(UUID)
+    case new
+    case edit(UUID)
+}
 
-    /// The starting channel goes in the path from the start: pushing it from `onAppear` doesn't take in a sheet.
-    init(start: ChannelsStart = .list) {
-        self.start = start
-        if case .channel(let id) = start { _path = State(initialValue: [id]) }
-    }
+/// What a pushed route shows. Every page hides the system bar and draws its own header with a back button.
+struct ChannelRouteView: View {
+    let route: ChannelRoute
+    @Binding var path: [ChannelRoute]
 
     var body: some View {
-        NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    let channels = client.snapshot?.channels ?? []
-                    if client.snapshot?.channels == nil, client.snapshot != nil {
-                        Text("Update Agent Tiles on your Mac to use channels.")
-                            .font(.system(size: 15)).foregroundStyle(Theme.muted)
-                            .padding(.top, 30)
-                    } else if channels.isEmpty {
-                        empty
-                    }
-                    ForEach(channels) { c in
-                        Button { path.append(c.id) } label: { ChannelCard(channel: c) }
-                            .buttonStyle(.plain)
-                    }
+        Group {
+            switch route {
+            case .list:
+                ChannelListView(path: $path)
+            case .channel(let id):
+                ChannelDetailView(channelID: id) { path.append(.edit(id)) }
+            case .new:
+                ChannelEditorView(channelID: nil) { finish($0) }
+            case .edit(let id):
+                ChannelEditorView(channelID: id) { finish($0) }
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// Leaves the editor: a new channel opens in its place, a deleted one takes its pages with it.
+    private func finish(_ outcome: ChannelEditorView.Outcome) {
+        switch outcome {
+        case .cancelled, .saved:
+            if !path.isEmpty { path.removeLast() }
+        case .created(let id):
+            if !path.isEmpty { path.removeLast() }
+            if let id { path.append(.channel(id)) }
+        case .deleted(let id):
+            path.removeAll { $0 == .channel(id) || $0 == .edit(id) }
+        }
+    }
+}
+
+/// Every channel, most recently active first, with New Channel.
+struct ChannelListView: View {
+    @Environment(RemoteClient.self) private var client
+    @Environment(\.dismiss) private var dismiss
+    @Binding var path: [ChannelRoute]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                let channels = (client.snapshot?.channels ?? [])
+                    .sorted { ($0.lastDate ?? .distantPast) > ($1.lastDate ?? .distantPast) }
+                if client.snapshot?.channels == nil, client.snapshot != nil {
+                    Text("Update Agent Tiles on your Mac to use channels.")
+                        .font(.system(size: 15)).foregroundStyle(Theme.muted)
+                        .padding(.top, 30)
+                } else if channels.isEmpty {
+                    empty
                 }
-                .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 32)
+                ForEach(channels) { c in
+                    Button { path.append(.channel(c.id)) } label: { ChannelCard(channel: c) }
+                        .buttonStyle(.plain)
+                }
             }
-            .background(Theme.panel.ignoresSafeArea())
-            .safeAreaInset(edge: .top, spacing: 0) { header }
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: UUID.self) { id in
-                ChannelDetailView(channelID: id) { editing = EditorRef(channelID: id) }
-                    .toolbar(.hidden, for: .navigationBar)
-            }
+            .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 32)
         }
-        .onAppear {
-            if start == .newChannel, editing == nil { editing = EditorRef(channelID: nil) }
-        }
-        .sheet(item: $editing) { ref in
-            ChannelEditorView(channelID: ref.channelID) { deleted in
-                editing = nil
-                if deleted { path.removeAll() }
-            }
-            .presentationBackground { Theme.panel }
-        }
+        .background(Theme.bg.ignoresSafeArea())
+        .safeAreaInset(edge: .top, spacing: 0) { header }
     }
 
     private var header: some View {
         HStack(spacing: 10) {
+            CircleButton(symbol: "chevron.left", label: "Back") { dismiss() }
             Text("Channels").font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.fg)
             Spacer()
-            CircleButton(symbol: "plus", label: "New Channel") { editing = EditorRef(channelID: nil) }
+            CircleButton(symbol: "plus", label: "New Channel") { path.append(.new) }
                 .disabled(client.status != .connected || client.snapshot?.channels == nil)
-            Button("Done") { dismiss() }.buttonStyle(TileButtonStyle(compact: true))
         }
-        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
-        .background(Theme.panel)
+        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
+        .background(Theme.bg)
     }
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Talk to Several Projects at Once")
                 .font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.fg)
-            Text("A channel groups projects from any profile. Each gets its own Claude session on your Mac. "
-                 + "Messages go to every project, or to the ones you pick, and each agent's reply comes back here.")
+            Text(ChannelEditorView.intro)
                 .font(.system(size: 14)).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("New Channel") { editing = EditorRef(channelID: nil) }
+            Button("New Channel") { path.append(.new) }
                 .buttonStyle(TileButtonStyle(kind: .primary, compact: true))
                 .disabled(client.status != .connected)
         }
@@ -83,14 +101,6 @@ struct ChannelsView: View {
     }
 }
 
-enum ChannelsStart: Hashable {
-    case list, channel(UUID), newChannel
-}
-
-private struct EditorRef: Identifiable {
-    let channelID: UUID?
-    var id: String { channelID?.uuidString ?? "new" }
-}
 
 /// A round icon button like the agents screen's header buttons.
 struct CircleButton: View {
@@ -180,7 +190,7 @@ struct ChannelDetailView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Theme.panel.ignoresSafeArea())
+        .background(Theme.bg.ignoresSafeArea())
         .onAppear { client.watchChannel(channelID) }
         .onDisappear { if client.watchingChannel == channelID { client.watchChannel(nil) } }
         .sheet(item: $openedAgent) { link in
@@ -430,8 +440,18 @@ private struct MessageRow: View {
 struct ChannelEditorView: View {
     @Environment(RemoteClient.self) private var client
     let channelID: UUID?
-    /// Called when done; true when the channel was deleted.
-    let done: (Bool) -> Void
+    /// Called when done.
+    let done: (Outcome) -> Void
+
+    enum Outcome {
+        case cancelled, saved
+        /// The new channel, once the Mac's snapshot has it (nil if it didn't show up in time).
+        case created(UUID?)
+        case deleted(UUID)
+    }
+
+    static let intro = "A channel groups projects from any profile. Each gets its own Claude session on your Mac. "
+        + "Messages go to every project, or to the ones you pick, and each agent's reply comes back here."
     @State private var name = ""
     @State private var picked: [UUID] = []
     @State private var busy = false
@@ -456,11 +476,16 @@ struct ChannelEditorView: View {
         let snapshot = client.snapshot
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack {
+                HStack(spacing: 10) {
+                    CircleButton(symbol: "chevron.left", label: "Back") { done(.cancelled) }
                     Text(channelID == nil ? "New Channel" : "Edit Channel")
                         .font(.system(size: 22, weight: .bold)).foregroundStyle(Theme.fg)
                     Spacer()
-                    Button("Cancel") { done(false) }.buttonStyle(TileButtonStyle(compact: true))
+                }
+                if channelID == nil {
+                    Text(Self.intro)
+                        .font(.system(size: 14)).foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel(title: "Name")
@@ -531,7 +556,7 @@ struct ChannelEditorView: View {
             }
             .padding(20)
         }
-        .background(Theme.panel.ignoresSafeArea())
+        .background(Theme.bg.ignoresSafeArea())
         .onAppear {
             if let channelID, let c = client.channel(channelID) {
                 name = c.name
@@ -567,10 +592,18 @@ struct ChannelEditorView: View {
         error = nil
         Task {
             do {
+                let before = Set((client.snapshot?.channels ?? []).map(\.id))
                 try await client.perform(.channelSave(channelID: channelID, name: name, projectIDs: picked,
                                                       agentsCanMessage: agentsCanMessage))
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                done(false)
+                if channelID != nil { done(.saved); busy = false; return }
+                // The Mac doesn't answer with the new id: wait for the next snapshot to carry the channel.
+                var created: UUID?
+                for _ in 0..<20 where created == nil {
+                    created = client.snapshot?.channels?.first { !before.contains($0.id) }?.id
+                    if created == nil { try? await Task.sleep(for: .milliseconds(150)) }
+                }
+                done(.created(created))
             } catch {
                 self.error = error.localizedDescription
             }
@@ -583,7 +616,7 @@ struct ChannelEditorView: View {
         Task {
             do {
                 try await client.perform(.channelDelete(channelID: id))
-                done(true)
+                done(.deleted(id))
             } catch {
                 self.error = error.localizedDescription
             }
