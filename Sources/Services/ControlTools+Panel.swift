@@ -206,7 +206,8 @@ extension ControlTools {
     }
 
     private static func removeWorktrees(_ args: [String: Any], _ store: AppStore) async -> Result {
-        guard let which = (args["which"] as? String).flatMap(WorktreeList.Bulk.init) else {
+        // Not `all`: that one discards uncommitted changes, so it stays a button a person confirms.
+        guard let which = (args["which"] as? String).flatMap(WorktreeList.Bulk.init), which != .all else {
             return .failure(Failure(message: "which must be merged or clean."))
         }
         let model = WorktreeList.shared

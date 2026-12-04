@@ -304,6 +304,8 @@ struct GroupHeader: View {
     var actionHelp = "Move every done agent to Waiting"
     /// Optional faint text on the right, e.g. a project's total size.
     var trailing: String?
+    /// Optional `…` menu at the end, e.g. a project's bulk actions.
+    var menu: (() -> [ThemedMenuItem])?
     @State private var hovering = false
 
     var body: some View {
@@ -312,6 +314,10 @@ struct GroupHeader: View {
             Text("\(count)").monospacedDigit()
             Spacer()
             if let trailing { Text(trailing).tracking(0).monospacedDigit() }
+            if let menu {
+                ThemedMenu(items: menu) { EllipsisMenuLabel(size: 18) }
+                    .help("Project Actions")
+            }
             if let action {
                 Button(action: action.1) {
                     Text(action.0).tracking(0)

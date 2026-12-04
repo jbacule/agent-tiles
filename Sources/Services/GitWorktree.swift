@@ -22,6 +22,36 @@ enum GitWorktree {
         return await git(args).map { _ in () }
     }
 
+    /// `git worktree unlock`, for a lock whose holder is gone.
+    static func unlock(_ worktree: String, repo: String) async -> Result<Void, Failure> {
+        await git(["-C", repo, "worktree", "unlock", worktree]).map { _ in () }
+    }
+
+    /// Every locked worktree of the repo, by its resolved path (`git worktree list --porcelain`).
+    /// Claude Code locks each `--worktree` session's folder ("claude session <name> (pid N …)"),
+    /// and git refuses to remove a locked worktree.
+    static func locks(repo: String) async -> [String: WorktreeLock] {
+        guard case .success(let out) = await git(["-C", repo, "worktree", "list", "--porcelain"]) else { return [:] }
+        var result: [String: WorktreeLock] = [:]
+        var path: String?
+        for line in out.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("worktree ") {
+                path = resolved(String(line.dropFirst("worktree ".count)))
+            } else if line == "locked" || line.hasPrefix("locked "), let path {
+                result[path] = WorktreeLock(reason: line.dropFirst("locked".count).trimmingCharacters(in: .whitespaces))
+            }
+        }
+        return result
+    }
+
+    static func lock(of worktree: String, repo: String) async -> WorktreeLock? {
+        await locks(repo: repo)[resolved(worktree)]
+    }
+
+    static func resolved(_ path: String) -> String {
+        URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
     static func git(_ args: [String]) async -> Result<String, Failure> {
         await Task.detached(priority: .userInitiated) {
             let process = Process()
@@ -40,6 +70,33 @@ enum GitWorktree {
             }
             return .success(String(decoding: outData, as: UTF8.self))
         }.value
+    }
+}
+
+/// A `git worktree lock` on a worktree, usually Claude Code's own while its session runs.
+struct WorktreeLock: Hashable {
+    let reason: String
+
+    /// The process named in the reason ("… (pid 123 …)"), as Claude Code writes it.
+    var pid: Int32? {
+        guard let range = reason.range(of: #"pid \d+"#, options: .regularExpression) else { return nil }
+        return Int32(reason[range].dropFirst(4))
+    }
+
+    var isClaudeSession: Bool { reason.hasPrefix("claude session") }
+
+    /// Still held: its process is running, or it names no process (a lock someone set by hand).
+    var isHeld: Bool {
+        guard let pid else { return true }
+        return Darwin.kill(pid, 0) == 0 || errno == EPERM
+    }
+
+    /// Why it stops a removal, in words.
+    var message: String {
+        if isClaudeSession, let pid {
+            return "A Claude session (pid \(pid)) is still running in it outside Agent Tiles. Quit it, then try again."
+        }
+        return "It is locked\(reason.isEmpty ? "" : " (\(reason))"). Run `git worktree unlock` on it, then try again."
     }
 }
 
@@ -75,8 +132,26 @@ extension AppStore {
     }
 
     /// Closes the worktree's terminals, removes it, and drops its sessions from the list.
+    /// A lock Claude Code left behind is lifted first: when its process has quit, or once closing this
+    /// worktree's own terminals ends it. A lock still held by something else (Claude running in another
+    /// app, or a lock set by hand) stops the removal.
     func removeWorktree(_ removal: WorktreeRemoval) async -> Result<Void, GitWorktree.Failure> {
         guard let project = project(removal.projectID) else { return .failure(.init(message: "The project was removed.")) }
+        if let lock = await GitWorktree.lock(of: removal.path, repo: project.path) {
+            if lock.isHeld {
+                let own = terminals(inWorktree: removal.path)
+                guard lock.isClaudeSession, let pid = lock.pid, !own.isEmpty else {
+                    return .failure(.init(message: lock.message))
+                }
+                // One of our terminals is likely running it: close them and give Claude a moment to exit.
+                own.forEach { kill($0.id) }
+                for _ in 0..<50 where lock.isHeld { try? await Task.sleep(for: .milliseconds(100)) }
+                guard !lock.isHeld else {
+                    return .failure(.init(message: "Claude (pid \(pid)) is still running in it after its terminals closed. Quit it, then try again."))
+                }
+            }
+            if case .failure(let f) = await GitWorktree.unlock(removal.path, repo: project.path) { return .failure(f) }
+        }
         let result = await GitWorktree.remove(removal.path, repo: project.path, force: removal.hasChanges)
         if case .success = result {
             // Only after git succeeds, so a refused removal leaves the agents running.
