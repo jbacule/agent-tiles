@@ -86,6 +86,7 @@ struct NewSessionView: View {
                     Text("Not connected to your Mac.").foregroundStyle(Theme.muted)
                 }
             }
+            .readableWidth()
             .padding(20)
         }
         .background(Theme.panel.ignoresSafeArea())
@@ -192,6 +193,7 @@ struct MobileSettingsView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
             }
+            .readableWidth()
             .padding(20)
         }
         .background(Theme.panel.ignoresSafeArea())

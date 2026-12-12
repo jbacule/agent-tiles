@@ -113,6 +113,7 @@ struct SubagentView: View {
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
+                .readableWidth()
                 .padding(.horizontal, 16).padding(.vertical, 14)
             }
             .defaultScrollAnchor(.bottom)
@@ -181,6 +182,7 @@ struct SubagentView: View {
             }
             .disabled(busy || blocked || client.status != .connected)
         }
+        .readableWidth()
         .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
         .background(Theme.panel)
         .overlay(alignment: .top) { Theme.line.frame(height: 1) }

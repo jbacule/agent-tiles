@@ -3,8 +3,12 @@ import SwiftUI
 /// The main screen, an inbox of the Mac's agents: what needs you, channels, what's working and what finished.
 /// Idle agents fold into one row at the bottom. Plan usage sits behind a small ring in the header so it doesn't
 /// push the agents down.
+///
+/// On iPad (regular width) it's the sidebar of a two-column split: the selected agent or channel shows in the
+/// detail column instead of a sheet or a pushed page.
 struct AgentsView: View {
     @Environment(RemoteClient.self) private var client
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Binding var profileFilter: String
     @State private var selected: RemoteAgent.ID?
     @State private var showNewSession = false
@@ -12,17 +16,72 @@ struct AgentsView: View {
     @State private var showUsage = false
     /// Idle agents are folded into one row until it's tapped.
     @State private var showsIdle = false
-    /// Channel pages pushed over this screen (`ChannelRoute`).
+    /// Channel pages pushed over this screen (`ChannelRoute`), or over the detail column on iPad.
     @State private var path: [ChannelRoute] = []
 
+    /// iPad and other wide windows: list on the left, the selection on the right.
+    private var isSplit: Bool { sizeClass == .regular }
+
     var body: some View {
-        NavigationStack(path: $path) {
-            home
-                .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: ChannelRoute.self) { route in
-                    ChannelRouteView(route: route, path: $path)
+        if isSplit {
+            NavigationSplitView(columnVisibility: .constant(.all)) {
+                home
+                    .toolbar(.hidden, for: .navigationBar)
+                    .toolbar(removing: .sidebarToggle)
+                    .navigationSplitViewColumnWidth(min: 360, ideal: 390, max: 420)
+            } detail: {
+                NavigationStack(path: $path) {
+                    detail
+                        .toolbar(.hidden, for: .navigationBar)
+                        .navigationDestination(for: ChannelRoute.self) { route in
+                            ChannelRouteView(route: route, path: $path)
+                        }
                 }
+            }
+            .navigationSplitViewStyle(.balanced)
+            // Opening a channel replaces the agent, so Back from the channel lands on the empty state.
+            .onChange(of: path) { _, new in if !new.isEmpty { selected = nil } }
+            // Keep the selected row in sight: an idle agent unfolds the Idle group.
+            .onChange(of: selected) { _, id in
+                if let id, client.snapshot?.agents.first(where: { $0.id == id })?.state == .idle { showsIdle = true }
+            }
+        } else {
+            NavigationStack(path: $path) {
+                home
+                    .toolbar(.hidden, for: .navigationBar)
+                    .navigationDestination(for: ChannelRoute.self) { route in
+                        ChannelRouteView(route: route, path: $path)
+                    }
+            }
         }
+    }
+
+    /// The detail column on iPad: the selected agent, or a prompt to pick one. Channels push over it.
+    @ViewBuilder private var detail: some View {
+        if let selected {
+            AgentDetailView(agentID: selected, embedded: true, onClose: { self.selected = nil })
+                .id(selected)
+                .background(Theme.bg.ignoresSafeArea())
+        } else {
+            VStack(spacing: 10) {
+                Image(systemName: "rectangle.stack")
+                    .font(.system(size: 34, weight: .light)).foregroundStyle(Theme.faint)
+                Text("Select an Agent")
+                    .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.muted)
+                Text("Pick an agent or a channel from the list to see it here.")
+                    .font(.system(size: 14)).foregroundStyle(Theme.faint)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.bg.ignoresSafeArea())
+        }
+    }
+
+    /// Opens an agent: in a sheet on iPhone, in the detail column (over any open channel) on iPad.
+    private func open(_ id: RemoteAgent.ID) {
+        if isSplit { path = [] }
+        selected = id
     }
 
     private var home: some View {
@@ -50,8 +109,10 @@ struct AgentsView: View {
                 client.connect()
             }
         }
-        .background(Theme.bg.ignoresSafeArea())
-        .sheet(item: Binding(get: { selected.map(AgentRef.init) }, set: { selected = $0?.id })) { ref in
+        .background((isSplit ? Theme.panel : Theme.bg).ignoresSafeArea())
+        // iPhone only: on iPad the agent opens in the detail column.
+        .sheet(item: Binding(get: { isSplit ? nil : selected.map(AgentRef.init) },
+                             set: { if !isSplit { selected = $0?.id } })) { ref in
             AgentDetailView(agentID: ref.id)
                 .presentationDetents([.large])
                 .presentationBackground { Theme.panel }
@@ -154,9 +215,11 @@ struct AgentsView: View {
 
     private var statusText: String {
         let mac = client.snapshot?.macName ?? client.pairing?.macName ?? "your Mac"
+        // The iPad sidebar is too narrow for the Mac's name next to the header buttons.
+        let compact = sizeClass == .regular
         switch client.status {
-        case .connected: return "Connected to \(mac)"
-        case .connecting: return "Connecting to \(mac)…"
+        case .connected: return compact ? "Connected" : "Connected to \(mac)"
+        case .connecting: return compact ? "Connecting…" : "Connecting to \(mac)…"
         case .offline, .unpaired: return "Offline"
         }
     }
@@ -291,7 +354,9 @@ struct AgentsView: View {
                                 ForEach(group) { agent in
                                     AgentRow(agent: agent, showProfile: filterID == nil && snapshot.profiles.count > 1,
                                              profileName: snapshot.profiles.first { $0.id == agent.profileID }?.name,
-                                             now: context.date) { selected = agent.id }
+                                             now: context.date, isSelected: isSplit && selected == agent.id) {
+                                        open(agent.id)
+                                    }
                                 }
                             }
                         }
@@ -331,7 +396,9 @@ struct AgentsView: View {
                             ForEach(idle) { agent in
                                 AgentRow(agent: agent, showProfile: filterID == nil && snapshot.profiles.count > 1,
                                          profileName: snapshot.profiles.first { $0.id == agent.profileID }?.name,
-                                         now: context.date) { selected = agent.id }
+                                         now: context.date, isSelected: isSplit && selected == agent.id) {
+                                    open(agent.id)
+                                }
                             }
                         }
                     }
@@ -375,6 +442,8 @@ struct AgentRow: View {
     let showProfile: Bool
     let profileName: String?
     let now: Date
+    /// The agent showing in the iPad's detail column.
+    var isSelected = false
     let open: () -> Void
     @State private var busy = false
     @State private var error: String?
@@ -432,8 +501,12 @@ struct AgentRow: View {
                 }
             }
         }
-        .card(highlight: agent.state == .needsYou ? Theme.attention.opacity(0.55) : nil)
+        .card(highlight: isSelected ? Theme.accent
+                                    : agent.state == .needsYou ? Theme.attention.opacity(0.55) : nil)
+        .overlay(RoundedRectangle(cornerRadius: 14).fill(isSelected ? Theme.accent.opacity(0.08) : ThemeColor.clear)
+            .allowsHitTesting(false))
         .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var subtitle: String {

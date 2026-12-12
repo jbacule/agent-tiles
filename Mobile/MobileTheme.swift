@@ -126,6 +126,22 @@ extension View {
             .background(RoundedRectangle(cornerRadius: 14).fill(Theme.pane))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(highlight ?? Theme.line, lineWidth: highlight == nil ? 1 : 1.5))
     }
+
+    /// Caps content at a readable width and centers it, for the iPad's wide columns and sheets. Narrower than the
+    /// cap (any iPhone), it changes nothing.
+    func readableWidth(_ maxWidth: CGFloat = Theme.readableWidth) -> some View {
+        frame(maxWidth: maxWidth).frame(maxWidth: .infinity)
+    }
+}
+
+extension Theme {
+    /// The widest a column of text, a form or a message box gets.
+    static let readableWidth: CGFloat = 720
+}
+
+/// "iPad" or "iPhone", for text that names this device.
+enum Device {
+    static var name: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 }
 
 /// Small rounded label, e.g. "worktree".

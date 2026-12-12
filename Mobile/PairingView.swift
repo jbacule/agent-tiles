@@ -25,7 +25,7 @@ struct PairingView: View {
                     Text("Pair with Your Mac")
                         .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(Theme.fg)
-                    Text("Watch your Claude agents, answer permission prompts and start sessions from your iPhone. "
+                    Text("Watch your Claude agents, answer permission prompts and start sessions from your \(Device.name). "
                          + "Agent Tiles keeps running on your Mac; this app is its remote.")
                         .font(.system(size: 15.5))
                         .foregroundStyle(Theme.muted)
@@ -61,12 +61,13 @@ struct PairingView: View {
                     Text(error).font(.system(size: 14)).foregroundStyle(Theme.error)
                 }
 
-                Text("Your iPhone and Mac need to be on the same Wi-Fi, or both on Tailscale. The conversation of the "
+                Text("Your \(Device.name) and Mac need to be on the same Wi-Fi, or both on Tailscale. The conversation of the "
                      + "agent you open is shared (prompts, replies and tool calls), never tool output or files.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .readableWidth(560)
             .padding(.horizontal, 20).padding(.vertical, 16)
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -93,7 +94,7 @@ struct PairingView: View {
 
     private func paste() {
         guard let text = UIPasteboard.general.string else {
-            error = "The clipboard is empty. On your Mac, click Copy Pairing Link and send it to this iPhone."
+            error = "The clipboard is empty. On your Mac, click Copy Pairing Link and send it to this \(Device.name)."
             return
         }
         use(text)

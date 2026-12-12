@@ -8,6 +8,10 @@ struct AgentDetailView: View {
     @Environment(RemoteClient.self) private var client
     @Environment(\.dismiss) private var dismiss
     let agentID: UUID
+    /// Shown in the iPad's detail column rather than a sheet: no Close button, and leaving goes through `onClose`.
+    var embedded = false
+    /// Called instead of `dismiss()` when the agent stops or is closed, if set.
+    var onClose: (() -> Void)? = nil
     @State private var prompt = ""
     @State private var attachments: [PendingAttachment] = []
     @State private var photoItems: [PhotosPickerItem] = []
@@ -47,7 +51,9 @@ struct AgentDetailView: View {
             } else {
                 VStack(spacing: 12) {
                     Text("This agent has stopped.").font(.system(size: 16)).foregroundStyle(Theme.muted)
-                    Button("Close") { dismiss() }.buttonStyle(TileButtonStyle(compact: true))
+                    if !embedded || onClose != nil {
+                        Button("Close") { close() }.buttonStyle(TileButtonStyle(compact: true))
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -97,6 +103,11 @@ struct AgentDetailView: View {
         }
     }
 
+    /// Leaves the agent: through `onClose` when the host gave one (the iPad's detail column), else as a sheet.
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
+    }
+
     private func follow(_ mode: Mode) {
         client.watch(mode == .chat ? agentID : nil)
         client.mirror(mode == .terminal ? agentID : nil)
@@ -119,7 +130,7 @@ struct AgentDetailView: View {
                 Spacer(minLength: 4)
                 Button(confirmStop ? "Tap Again to Stop" : "Stop Session") {
                     if confirmStop {
-                        run(.stop(agentID: agent.id)) { dismiss() }
+                        run(.stop(agentID: agent.id)) { close() }
                     } else {
                         confirmStop = true
                         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { confirmStop = false }
@@ -128,15 +139,17 @@ struct AgentDetailView: View {
                 .buttonStyle(TileButtonStyle(kind: .destructive, compact: true))
                 .fixedSize()
                 .disabled(busy || client.status != .connected)
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.muted)
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(Theme.raise))
+                if !embedded {
+                    Button { close() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.muted)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(Theme.raise))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
             }
             Text(agent.title.isEmpty ? agent.project : agent.title)
                 .font(.system(size: 19, weight: .bold))
@@ -175,6 +188,8 @@ struct AgentDetailView: View {
         .padding(3)
         .background(RoundedRectangle(cornerRadius: 11).fill(Theme.raise))
         .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Theme.line2))
+        // Two segments across a wide iPad column read as a bar, not a switch.
+        .frame(maxWidth: 420, alignment: .leading)
     }
 
     /// "Opus 5.5 · 84k", from Claude's latest reply.
@@ -230,6 +245,7 @@ struct AgentDetailView: View {
                     ForEach(entries?.filter { $0.pending == true } ?? []) { EntryView(entry: $0) }
                     Color.clear.frame(height: 1).id(Self.bottomID)
                 }
+                .readableWidth()
                 .padding(.horizontal, 16).padding(.vertical, 14)
             }
             .defaultScrollAnchor(.bottom)
@@ -276,6 +292,7 @@ struct AgentDetailView: View {
                 }
             }
         }
+        .readableWidth()
         .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
         .background(Theme.panel)
         .overlay(alignment: .top) { Theme.line.frame(height: 1) }

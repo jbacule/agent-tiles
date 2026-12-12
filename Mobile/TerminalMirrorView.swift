@@ -85,7 +85,7 @@ final class MirrorScrollView: UIScrollView, UIScrollViewDelegate, TerminalViewDe
             terminalView.isHidden = false
             hasScreen = true
             scrollToBottom()
-            setContentOffset(CGPoint(x: 0, y: contentOffset.y), animated: false)   // the prompt starts at the left
+            setContentOffset(CGPoint(x: -contentInset.left, y: contentOffset.y), animated: false)   // the prompt starts at the left
         case .output(_, let data):
             guard hasScreen else { return }
             feed(data)
@@ -140,10 +140,17 @@ final class MirrorScrollView: UIScrollView, UIScrollViewDelegate, TerminalViewDe
         setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: false)
     }
 
-    /// A terminal shorter than the view sits at the bottom, by the prompt, like a terminal window.
+    /// A terminal shorter than the view sits at the bottom, by the prompt, like a terminal window. One narrower than
+    /// the view (an iPad column) sits in the middle.
     private func anchorBottom() {
         let top = max(bounds.height - contentSize.height, 0)
         if contentInset.top != top { contentInset.top = top }
+        let side = max((bounds.width - contentSize.width) / 2, 0).rounded(.down)
+        if contentInset.left != side {
+            contentInset.left = side
+            contentInset.right = side
+            if side > 0 { contentOffset.x = -side }
+        }
     }
 
     override func layoutSubviews() {

@@ -67,6 +67,7 @@ struct ChannelListView: View {
                         .buttonStyle(.plain)
                 }
             }
+            .readableWidth()
             .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 32)
         }
         .background(Theme.bg.ignoresSafeArea())
@@ -81,6 +82,7 @@ struct ChannelListView: View {
             CircleButton(symbol: "plus", label: "New Channel") { path.append(.new) }
                 .disabled(client.status != .connected || client.snapshot?.channels == nil)
         }
+        .readableWidth()
         .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
         .background(Theme.bg)
     }
@@ -234,6 +236,7 @@ struct ChannelDetailView: View {
                 }
             }
         }
+        .readableWidth()
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 10)
     }
 
@@ -257,6 +260,7 @@ struct ChannelDetailView: View {
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
+                .readableWidth()
                 .padding(.horizontal, 16).padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -324,6 +328,7 @@ struct ChannelDetailView: View {
             }
         }
         .disabled(busy || client.status != .connected)
+        .readableWidth()
         .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
         .background(Theme.panel)
         .overlay(alignment: .top) { Theme.line.frame(height: 1) }
@@ -554,6 +559,7 @@ struct ChannelEditorView: View {
                         .font(.system(size: 12.5)).foregroundStyle(Theme.faint)
                 }
             }
+            .readableWidth()
             .padding(20)
         }
         .background(Theme.bg.ignoresSafeArea())
