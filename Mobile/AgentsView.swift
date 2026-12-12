@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The main screen: every agent on the Mac, grouped by state (needs you first). Plan usage sits behind a small
-/// ring in the header so it doesn't push the agents down.
+/// The main screen, an inbox of the Mac's agents: what needs you, channels, what's working and what finished.
+/// Idle agents fold into one row at the bottom. Plan usage sits behind a small ring in the header so it doesn't
+/// push the agents down.
 struct AgentsView: View {
     @Environment(RemoteClient.self) private var client
     @Binding var profileFilter: String
@@ -9,6 +10,8 @@ struct AgentsView: View {
     @State private var showNewSession = false
     @State private var showSettings = false
     @State private var showUsage = false
+    /// Idle agents are folded into one row until it's tapped.
+    @State private var showsIdle = false
     /// Channel pages pushed over this screen (`ChannelRoute`).
     @State private var path: [ChannelRoute] = []
 
@@ -34,7 +37,8 @@ struct AgentsView: View {
                         // waiting agents doesn't bury them.
                         agentSections(snapshot, states: [.needsYou], showEmpty: false)
                         if let channels = snapshot.channels { channelsSection(channels) }
-                        agentSections(snapshot, states: [.working, .done, .idle], showEmpty: true)
+                        agentSections(snapshot, states: [.working, .done], showEmpty: true)
+                        idleSection(snapshot)
                     } else {
                         waiting
                     }
@@ -273,7 +277,10 @@ struct AgentsView: View {
         let agents = all.filter { states.contains($0.state) }
         if all.isEmpty {
             if showEmpty { noAgents }
-        } else if !agents.isEmpty {
+        } else if showEmpty, !all.contains(where: { $0.state != .idle }) {
+            allQuiet
+        }
+        if !agents.isEmpty {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(states, id: \.self) { state in
@@ -292,6 +299,57 @@ struct AgentsView: View {
                 }
             }
         }
+    }
+
+    /// "IDLE 19 ›": tap to show or hide the agents waiting for a prompt.
+    @ViewBuilder private func idleSection(_ snapshot: RemoteSnapshot) -> some View {
+        let inChannels = Set((snapshot.channels ?? []).flatMap { $0.members.compactMap(\.agentID) })
+        let idle = snapshot.agents.filter {
+            $0.state == .idle && (filterID == nil || $0.profileID == filterID) && !inChannels.contains($0.id)
+        }
+        if !idle.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { showsIdle.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        SectionLabel(title: "Idle", count: idle.count)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.faint)
+                            .rotationEffect(.degrees(showsIdle ? 90 : 0))
+                    }
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(idle.count) idle agents")
+                .accessibilityHint(showsIdle ? "Hides them" : "Shows them")
+                if showsIdle {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        VStack(spacing: 8) {
+                            ForEach(idle) { agent in
+                                AgentRow(agent: agent, showProfile: filterID == nil && snapshot.profiles.count > 1,
+                                         profileName: snapshot.profiles.first { $0.id == agent.profileID }?.name,
+                                         now: context.date) { selected = agent.id }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Agents are running but none need you, work or just finished.
+    private var allQuiet: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "checkmark.circle").font(.system(size: 28, weight: .light)).foregroundStyle(Theme.faint)
+            Text("All Quiet").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.muted)
+            Text("Nothing needs you right now.")
+                .font(.system(size: 14)).foregroundStyle(Theme.faint)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 28)
     }
 
     private var noAgents: some View {

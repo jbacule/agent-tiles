@@ -417,7 +417,10 @@ final class RemoteServer {
             client.tail = ConversationTail()
             client.sentEmpty = false
             client.sentSkills = -1
-            if agentID != nil { pushTranscript(to: client) }
+            if let agentID {
+                store.markSeen(agentID)   // Opening a finished agent on the phone is seeing it.
+                pushTranscript(to: client)
+            }
             return nil
         case .stop(let agentID):
             return tool("stop_session", ["agent_id": agentID.uuidString])
