@@ -1,6 +1,23 @@
 import Foundation
 
 extension AppStore {
+    /// Runs `/limit-reset` in a new tab on the Claude account at `accountPath` (a `claudeDirectory` path): in a
+    /// profile that uses it (the last-used one first), in that profile's default project. Claude asks before it
+    /// uses a reset. Returns the profile it opened in, or nil when no profile using the account has a project.
+    @discardableResult
+    func startLimitReset(accountPath: String) -> UUID? {
+        let profiles = profiles
+            .filter { claudeDirectory(forProfile: $0.id).standardizedFileURL.path == accountPath }
+            .sorted { a, b in a.id == lastProfileID && b.id != lastProfileID }
+        for profile in profiles {
+            guard let projectID = defaultProjectID(for: profile.id),
+                  let id = newClaude(in: projectID, prompt: ClaudeCommand.limitReset, mode: .newTab) else { continue }
+            focus(id)
+            return profile.id
+        }
+        return nil
+    }
+
     /// Project for a new shell: the active terminal's project, else the profile's first project.
     func defaultProjectID(for profileID: UUID) -> UUID? {
         let ws = workspace(profileID)

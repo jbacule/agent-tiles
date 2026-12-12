@@ -236,6 +236,18 @@ struct UsageSnapshot: Hashable, Codable {
     var scopedWeekly: [UsageLimit]? = nil
     /// Pay-as-you-go spend past the plan's limits, when the plan has it.
     var extraUsage: ExtraUsage? = nil
+    /// Resets of the 5-hour limit the plan grants (Claude Code's `/limit-reset`), when Anthropic reports them.
+    var limitResets: LimitResets? = nil
+}
+
+/// Resets of the 5-hour limit that `/limit-reset` can use. A reset counts against the weekly limit.
+struct LimitResets: Hashable, Codable {
+    var left: Int
+    var total: Int?
+    /// False while a reset can't be used yet; see `availableAt`.
+    var usableNow: Bool?
+    /// When the next reset can be used, while it can't be.
+    var availableAt: Date?
 }
 
 struct UsageLimit: Hashable, Codable {

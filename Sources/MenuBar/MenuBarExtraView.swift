@@ -200,7 +200,8 @@ private struct MenuBarPanel: View {
                 let names = accounts[key, default: []].map(\.name).joined(separator: ", ")
                 MenuBarUsageRow(title: keys.count > 1 ? names : nil, account: names,
                                 folder: ClaudeAccounts.displayPath(URL(fileURLWithPath: key)),
-                                status: store.usage[key], local: store.localUsage[key])
+                                status: store.usage[key], local: store.localUsage[key],
+                                onReset: canReset(key) ? { resetLimit(key) } : nil)
             }
         }
         .padding(.horizontal, 4).padding(.vertical, 8)
@@ -234,6 +235,23 @@ private struct MenuBarPanel: View {
     private var newSessionProject: UUID? {
         let profile = store.lastProfileID ?? store.profiles.first?.id
         return profile.flatMap { store.defaultProjectID(for: $0) }
+    }
+
+    /// Whether a profile on this account has a project to run `/limit-reset` in.
+    private func canReset(_ accountPath: String) -> Bool {
+        store.profiles.contains {
+            store.claudeDirectory(forProfile: $0.id).standardizedFileURL.path == accountPath
+                && store.defaultProjectID(for: $0.id) != nil
+        }
+    }
+
+    /// Opens `/limit-reset` in a new tab of a profile on this account and brings its window forward.
+    private func resetLimit(_ accountPath: String) {
+        dismiss()
+        DispatchQueue.main.async {
+            guard let profileID = store.startLimitReset(accountPath: accountPath) else { return }
+            showWindow(profileID)
+        }
     }
 
     /// Jump to an agent's terminal, the same way a clicked notification does.

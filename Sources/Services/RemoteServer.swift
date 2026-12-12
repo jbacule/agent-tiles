@@ -605,8 +605,11 @@ final class RemoteServer {
             var usage: RemoteUsage?, note: String?
             switch store.usage[dir.standardizedFileURL.path] {
             case .loaded(let u)?:
+                let resets = u.limitResets
                 usage = RemoteUsage(fiveHourPercent: u.fiveHourPercent, fiveHourResetsAt: u.fiveHourResetsAt,
-                                    weeklyPercent: u.weeklyPercent, weeklyResetsAt: u.weeklyResetsAt)
+                                    weeklyPercent: u.weeklyPercent, weeklyResetsAt: u.weeklyResetsAt,
+                                    resetsLeft: resets?.left,
+                                    resetAvailableAt: resets?.usableNow == false ? resets?.availableAt : nil)
             case .unavailable(let why)?: note = why
             case nil: note = "Not loaded yet."
             }

@@ -22,6 +22,12 @@ enum RemoteProtocol {
     static let pskIdentity = "agent-tiles-remote"
 }
 
+/// Claude Code commands both apps start sessions with.
+enum ClaudeCommand {
+    /// Refills the 5-hour limit with one of the plan's resets, after Claude asks.
+    static let limitReset = "/limit-reset"
+}
+
 // MARK: - Snapshot (Mac → iPhone)
 
 struct RemoteSnapshot: Codable, Equatable, Sendable {
@@ -65,6 +71,10 @@ struct RemoteUsage: Codable, Equatable, Sendable {
     var fiveHourResetsAt: Date?
     var weeklyPercent: Double
     var weeklyResetsAt: Date?
+    /// 5-hour limit resets left for `/limit-reset`. Nil from older Macs, or when Anthropic doesn't say.
+    var resetsLeft: Int? = nil
+    /// When the next reset can be used, while it can't be yet.
+    var resetAvailableAt: Date? = nil
 }
 
 struct RemoteProject: Codable, Equatable, Identifiable, Sendable {

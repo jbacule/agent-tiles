@@ -17,7 +17,8 @@ protocol UsageProvider {
 /// - The token is only held in memory for the request. It is never logged, stored, or refreshed here:
 ///   refreshing would rotate the CLI's tokens, so an expired sign-in is reported instead.
 struct ClaudeOAuthUsageProvider: UsageProvider {
-    private static let endpoint = URL(string: "https://api.anthropic.com/api/oauth/usage")!
+    /// `cedar_ember=1` adds the 5-hour limit resets, as the CLI asks for them for `/limit-reset`.
+    private static let endpoint = URL(string: "https://api.anthropic.com/api/oauth/usage?cedar_ember=1")!
 
     func loadUsage(accountDirectory: URL) async -> UsageStatus {
         let service = ClaudeAccounts.keychainService(for: accountDirectory)
@@ -70,7 +71,27 @@ struct ClaudeOAuthUsageProvider: UsageProvider {
         return UsageSnapshot(fiveHourPercent: five.0, fiveHourResetsAt: five.1,
                              weeklyPercent: week?.0 ?? 0, weeklyResetsAt: week?.1,
                              scopedWeekly: scopedWeekly(json, legacy: window),
-                             extraUsage: extraUsage(json["extra_usage"]))
+                             extraUsage: extraUsage(json["extra_usage"]),
+                             limitResets: limitResets(json))
+    }
+
+    /// The resets' block isn't documented, so it is found by its `resets_left_total` field wherever it sits:
+    /// `{…, "resets_total": 1, "resets_left_total": 1, "usable_now": true, "cooldown_until": null, …}`.
+    private static func limitResets(_ json: [String: Any]) -> LimitResets? {
+        func find(_ value: Any, depth: Int) -> [String: Any]? {
+            if let dict = value as? [String: Any] {
+                if dict["resets_left_total"] != nil { return dict }
+                guard depth < 4 else { return nil }
+                for v in dict.values { if let hit = find(v, depth: depth + 1) { return hit } }
+            } else if let list = value as? [Any], depth < 4 {
+                for v in list { if let hit = find(v, depth: depth + 1) { return hit } }
+            }
+            return nil
+        }
+        guard let block = find(json, depth: 0), let left = number(block["resets_left_total"]) else { return nil }
+        return LimitResets(left: Int(left), total: number(block["resets_total"]).map(Int.init),
+                           usableNow: block["usable_now"] as? Bool,
+                           availableAt: (block["cooldown_until"] as? String).flatMap(parseDate))
     }
 
     /// Per-model weekly rows. Newer replies list them in `limits[]` with the server's own label; older ones

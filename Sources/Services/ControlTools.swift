@@ -424,6 +424,9 @@ enum ControlTools {
             if let scoped = u.scopedWeekly, !scoped.isEmpty {
                 info["weekly_by_model"] = scoped.map { ["label": $0.label, "percent": $0.percent, "resets_at": date($0.resetsAt)] }
             }
+            if let resets = u.limitResets {
+                info["five_hour_resets_left"] = resets.left
+            }
             return info
         case .unavailable(let why)?:
             return ["unavailable": why]

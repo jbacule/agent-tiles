@@ -12,6 +12,8 @@ struct AgentDetailView: View {
     var embedded = false
     /// Called instead of `dismiss()` when the agent stops or is closed, if set.
     var onClose: (() -> Void)? = nil
+    /// Opens in the terminal whatever the default, for a session whose question only shows there (`/limit-reset`).
+    var startsInTerminal = false
     @State private var prompt = ""
     @State private var attachments: [PendingAttachment] = []
     @State private var photoItems: [PhotosPickerItem] = []
@@ -68,7 +70,7 @@ struct AgentDetailView: View {
             .presentationBackground { Theme.panel }
         }
         .onAppear {
-            let start = client.snapshot?.defaultAgentView.map(Mode.init) ?? lastMode
+            let start = startsInTerminal ? .terminal : client.snapshot?.defaultAgentView.map(Mode.init) ?? lastMode
             // A change of mode starts following through onChange.
             if start != mode { mode = start } else { follow(mode) }
             #if DEBUG
@@ -94,7 +96,7 @@ struct AgentDetailView: View {
         }
         .onChange(of: mode) { _, new in
             follow(new)
-            lastMode = new
+            if !startsInTerminal { lastMode = new }
         }
         .onDisappear {
             client.watch(nil)

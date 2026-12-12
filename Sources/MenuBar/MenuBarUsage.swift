@@ -11,6 +11,8 @@ struct MenuBarUsageRow: View {
     let folder: String
     let status: UsageStatus?
     let local: LocalUsage?
+    /// Runs `/limit-reset` on this account. Nil when no profile using it has a project to run it in.
+    var onReset: (() -> Void)? = nil
     @State private var hovering = false
     @State private var open = false
 
@@ -46,7 +48,7 @@ struct MenuBarUsageRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .hoverSubmenu(isOpen: $open) {
-            MenuBarUsageDetails(account: account, folder: folder, status: status, local: local)
+            MenuBarUsageDetails(account: account, folder: folder, status: status, local: local, onReset: onReset)
         }
         .onChange(of: open) { _, isOpen in
             if isOpen { Task { await AgentMonitoring.refreshLocalUsage(maxAge: 60) } }
@@ -63,6 +65,7 @@ struct MenuBarUsageDetails: View {
     let folder: String
     let status: UsageStatus?
     let local: LocalUsage?
+    var onReset: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -98,6 +101,7 @@ struct MenuBarUsageDetails: View {
                     UsageLimitRow(title: "Week · \(limit.label)", percent: limit.percent, resetsAt: limit.resetsAt)
                 }
                 if let extra = usage.extraUsage { extraUsage(extra) }
+                if let onReset { LimitResetRow(resets: usage.limitResets, action: onReset) }
             }
             .padding(.bottom, 4)
         case .unavailable(let reason):
@@ -185,6 +189,52 @@ enum TokenCount {
         if v >= 1e6 { return short(v / 1e6, "m") }
         if v >= 1e3 { return short(v / 1e3, "k") }
         return "\(n)"
+    }
+}
+
+/// "5-hour reset · 1 left" with a button that runs Claude Code's `/limit-reset` in a new tab, where Claude asks
+/// before it uses one. Without reset counts from Anthropic the button still shows: Claude says if none is left.
+struct LimitResetRow: View {
+    let resets: LimitResets?
+    let action: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text("5-hour reset").foregroundStyle(Theme.fg)
+                    if let resets {
+                        Text(resets.left == 1 ? "1 left" : "\(resets.left) left")
+                            .foregroundStyle(resets.left > 0 ? Theme.muted : Theme.faint)
+                    }
+                }
+                Text(caption).foregroundStyle(Theme.faint).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Button("Reset Now", action: action)
+                .buttonStyle(SidebarButtonStyle(compact: true))
+                .disabled(!usable)
+                .help("Runs /limit-reset in a new tab. Claude asks before it uses a reset.")
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var waitUntil: Date? {
+        guard let resets, resets.usableNow == false, let at = resets.availableAt, at > .now else { return nil }
+        return at
+    }
+
+    private var usable: Bool {
+        guard let resets else { return true }
+        return resets.left > 0 && waitUntil == nil
+    }
+
+    private var caption: String {
+        if let resets, resets.left == 0 { return "None left this week" }
+        if let at = waitUntil {
+            return "Usable " + at.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        }
+        return "Counts toward your weekly limit"
     }
 }
 

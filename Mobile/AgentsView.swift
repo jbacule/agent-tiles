@@ -21,6 +21,8 @@ struct AgentsView: View {
 
     /// iPad and other wide windows: list on the left, the selection on the right.
     private var isSplit: Bool { sizeClass == .regular }
+    /// A `/limit-reset` session started from Plan Usage: it opens in its terminal, where Claude asks to confirm.
+    @State private var resetAgentID: UUID?
 
     var body: some View {
         if isSplit {
@@ -59,7 +61,8 @@ struct AgentsView: View {
     /// The detail column on iPad: the selected agent, or a prompt to pick one. Channels push over it.
     @ViewBuilder private var detail: some View {
         if let selected {
-            AgentDetailView(agentID: selected, embedded: true, onClose: { self.selected = nil })
+            AgentDetailView(agentID: selected, embedded: true, onClose: { self.selected = nil },
+                            startsInTerminal: selected == resetAgentID)
                 .id(selected)
                 .background(Theme.bg.ignoresSafeArea())
         } else {
@@ -113,7 +116,7 @@ struct AgentsView: View {
         // iPhone only: on iPad the agent opens in the detail column.
         .sheet(item: Binding(get: { isSplit ? nil : selected.map(AgentRef.init) },
                              set: { if !isSplit { selected = $0?.id } })) { ref in
-            AgentDetailView(agentID: ref.id)
+            AgentDetailView(agentID: ref.id, startsInTerminal: ref.id == resetAgentID)
                 .presentationDetents([.large])
                 .presentationBackground { Theme.panel }
         }
@@ -122,7 +125,11 @@ struct AgentsView: View {
                 .presentationBackground { Theme.panel }
         }
         .sheet(isPresented: $showUsage) {
-            UsageSheet(profileFilter: filterID)
+            UsageSheet(profileFilter: filterID) { id in
+                resetAgentID = id
+                // After the usage sheet has gone: one sheet can't open while another is closing.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { open(id) }
+            }
                 .presentationDetents([.medium, .large])
                 .presentationBackground { Theme.panel }
         }
@@ -565,6 +572,10 @@ struct UsageSheet: View {
     @Environment(RemoteClient.self) private var client
     @Environment(\.dismiss) private var dismiss
     let profileFilter: UUID?
+    /// Opens the session a reset started, after this sheet closes.
+    var onOpenAgent: (UUID) -> Void = { _ in }
+    @State private var resetting: UUID?
+    @State private var error: String?
 
     var body: some View {
         ScrollView {
@@ -576,12 +587,103 @@ struct UsageSheet: View {
                 }
                 let profiles = (client.snapshot?.profiles ?? []).filter { profileFilter == nil || $0.id == profileFilter }
                 ForEach(profiles) { p in
-                    UsageRow(profile: p, showName: true).card()
+                    VStack(alignment: .leading, spacing: 14) {
+                        UsageRow(profile: p, showName: true)
+                        if let usage = p.usage, project(for: p) != nil {
+                            Rectangle().fill(Theme.line).frame(height: 1)
+                            LimitResetRow(usage: usage, busy: resetting == p.id,
+                                          disabled: resetting != nil || client.status != .connected) { reset(p) }
+                        }
+                    }
+                    .card()
+                }
+                if let error {
+                    Text(error).font(.system(size: 13)).foregroundStyle(Theme.error)
                 }
             }
             .padding(20)
         }
         .background(Theme.panel.ignoresSafeArea())
+    }
+}
+
+extension UsageSheet {
+    /// Where `/limit-reset` runs: the profile's first project, which runs Claude on the profile's account.
+    private func project(for profile: RemoteProfile) -> RemoteProject? {
+        client.snapshot?.projects.first { $0.profileID == profile.id }
+    }
+
+    /// Starts `/limit-reset` on the Mac and opens the new session, where Claude asks before it uses a reset.
+    private func reset(_ profile: RemoteProfile) {
+        guard let project = project(for: profile) else { return }
+        let known = Set(client.snapshot?.agents.map(\.id) ?? [])
+        resetting = profile.id
+        error = nil
+        Task {
+            do {
+                try await client.perform(.start(projectID: project.id, prompt: ClaudeCommand.limitReset, worktree: false))
+                // The new session arrives with a following snapshot.
+                var started: UUID?
+                for _ in 0..<40 {
+                    started = client.snapshot?.agents.first { !known.contains($0.id) && $0.projectID == project.id }?.id
+                    if started != nil { break }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                resetting = nil
+                dismiss()
+                if let started { onOpenAgent(started) }
+            } catch {
+                self.error = error.localizedDescription
+                resetting = nil
+            }
+        }
+    }
+}
+
+/// "5-Hour Reset · 1 left" and a button that runs Claude Code's `/limit-reset` on the Mac. Without reset counts
+/// from the Mac the button still shows: Claude says if none is left.
+struct LimitResetRow: View {
+    let usage: RemoteUsage
+    let busy: Bool
+    let disabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text("5-Hour Reset").font(.system(size: 13.5, weight: .medium)).foregroundStyle(Theme.fg)
+                    if let left = usage.resetsLeft {
+                        Text("\(left) left").font(.system(size: 12.5).monospacedDigit())
+                            .foregroundStyle(left > 0 ? Theme.muted : Theme.faint)
+                    }
+                }
+                Text(caption).font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+            }
+            Spacer(minLength: 8)
+            Button(action: action) {
+                if busy { ProgressView().tint(Theme.fg) } else { Text("Reset Now") }
+            }
+            .buttonStyle(TileButtonStyle(compact: true))
+            .disabled(disabled || busy || !usable)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Runs /limit-reset on your Mac. Claude asks before it uses a reset.")
+    }
+
+    private var waitUntil: Date? {
+        usage.resetAvailableAt.flatMap { $0 > .now ? $0 : nil }
+    }
+
+    private var usable: Bool {
+        (usage.resetsLeft ?? 1) > 0 && waitUntil == nil
+    }
+
+    private var caption: String {
+        if usage.resetsLeft == 0 { return "None left this week." }
+        if let at = waitUntil { return "Usable \(at.formatted(.relative(presentation: .named)))." }
+        return "Refills the 5-hour limit. Counts toward your weekly limit."
     }
 }
 
