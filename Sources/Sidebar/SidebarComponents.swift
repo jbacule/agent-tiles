@@ -9,8 +9,8 @@ extension Theme {
 enum SidebarMetrics {
     static let rowHeight: CGFloat = 28
     static let corner: CGFloat = 6
-    /// Leading inset of rows nested under a project (mockup: 26px).
-    static let nestedInset: CGFloat = 26
+    /// Leading inset of rows nested under a project: lines up with the name after its 18pt initial tile.
+    static let nestedInset: CGFloat = 30
 }
 
 /// Compact relative time: `now`, `6m`, `3h`, `2d`, `5w`, `1y`.
@@ -84,17 +84,17 @@ struct SidebarIconButton: View {
     }
 }
 
-/// Profile initial in a rounded tile (mockup `.av`).
+/// Profile or project initial in a rounded tile (mockup `.av`).
 struct ProfileAvatar: View {
     let initial: String
     var size: CGFloat = 22
 
     var body: some View {
         Text(initial)
-            .font(.system(size: size >= 28 ? 12 : 11, weight: .semibold, design: .monospaced))
+            .font(.system(size: size >= 28 ? 12 : (size < 20 ? 10 : 11), weight: .semibold, design: .monospaced))
             .foregroundStyle(Theme.accent)
             .frame(width: size, height: size)
-            .background(RoundedRectangle(cornerRadius: size >= 28 ? 6 : 5).fill(Theme.accentSoft))
+            .background(RoundedRectangle(cornerRadius: size >= 28 ? 6 : (size < 20 ? 4 : 5)).fill(Theme.accentSoft))
     }
 }
 

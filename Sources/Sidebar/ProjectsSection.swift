@@ -221,11 +221,7 @@ private struct ProjectRow: View {
 
     private func header(count: Int) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(Theme.faint)
-                .frame(width: 14)
-                .rotationEffect(.degrees(project.isExpanded ? 0 : -90))
+            ProfileAvatar(initial: project.initial, size: 18)
             Text(project.name)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.fg)
@@ -245,6 +241,11 @@ private struct ProjectRow: View {
                 .font(Theme.monoSmall)
                 .foregroundStyle(Theme.faint)
                 .frame(minWidth: 12, alignment: .trailing)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(Theme.faint)
+                .frame(width: 14)
+                .rotationEffect(.degrees(project.isExpanded ? 0 : -90))
         }
         .padding(.horizontal, 6)
         .frame(height: SidebarMetrics.rowHeight)

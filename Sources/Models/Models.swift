@@ -59,6 +59,7 @@ struct Project: Identifiable, Codable, Hashable {
     var isExpanded: Bool = true
 
     var name: String { URL(fileURLWithPath: path).lastPathComponent }
+    var initial: String { String(name.prefix(1)).uppercased() }
 
     /// Display path with the home directory collapsed to `~`.
     var displayPath: String {
