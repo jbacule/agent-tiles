@@ -92,11 +92,6 @@ struct AppCommands: Commands {
                 withAnimation(.easeInOut(duration: 0.2)) { context?.showSidebar.toggle() }
             }
             item(.toggleInspector, enabled: context != nil) { context?.showInspector.toggle() }
-            Toggle(ShortcutAction.toggleAllProfilesAgents.title, isOn: Binding(
-                get: { context?.inspectorShowsAllProfiles ?? false },
-                set: { context?.inspectorShowsAllProfiles = $0 }))
-                .keyboardShortcut(shortcuts.shortcut(for: .toggleAllProfilesAgents))
-                .disabled(context == nil)
             Divider()
             item(.zoomIn) { TerminalFontSize.increase() }
             item(.zoomOut) { TerminalFontSize.decrease() }

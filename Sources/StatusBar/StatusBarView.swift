@@ -1,23 +1,30 @@
 import SwiftUI
 
-/// Footer: terminal / agent counts and 5-hour / weekly usage meters (mockup `.foot`).
+/// Footer: live agent counts (needs you, working, done) and 5-hour / weekly usage meters (mockup `.foot`).
 struct StatusBarView: View {
     @Environment(AppStore.self) private var store
     @Environment(WindowContext.self) private var context
 
     var body: some View {
         // Only this window's profile; other profiles' terminals belong to their own windows.
-        let terminals = store.terminals.values.filter { $0.profileID == context.profileID }
-        let working = terminals.filter { $0.state == .working }.count
-        let background = terminals.filter { store.isBackground($0.id) }.count
-        let waiting = store.attentionCount(in: context.profileID)
+        // Only what's live: agents asking for you, running, or with a result you haven't opened.
+        let agents = store.agents(in: context.profileID)
+        let waiting = agents.filter { $0.state == .needsYou }.count
+        let working = agents.filter { $0.state == .working }.count
+        let done = agents.filter { $0.state == .done }.count
 
         HStack(spacing: 14) {
-            Text("\(terminals.count) terminal\(terminals.count == 1 ? "" : "s")")
-            Text("\(working) agent\(working == 1 ? "" : "s") working")
-            Text("\(background) in background")
             if waiting > 0 {
-                Text("● \(waiting) awaiting approval").foregroundStyle(Theme.attention)
+                Text("● \(waiting) need\(waiting == 1 ? "s" : "") you").foregroundStyle(Theme.attention)
+            }
+            if working > 0 {
+                Text("● \(working) working").foregroundStyle(Theme.color(for: .working))
+            }
+            if done > 0 {
+                Text("● \(done) done").foregroundStyle(Theme.color(for: .done))
+            }
+            if waiting + working + done == 0 {
+                Text("All quiet").foregroundStyle(Theme.faint)
             }
             Spacer(minLength: 8)
             // Usage of this window's profile's Claude account.

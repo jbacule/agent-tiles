@@ -1,22 +1,23 @@
 import SwiftUI
 import AppKit
 
-/// Right-hand panel: agents (scope, tally, cards grouped by state), files agents left behind, and worktrees.
+/// Right-hand panel: agents as an inbox (what needs you, what's running, what finished; idle sessions folded away),
+/// files agents left behind, and worktrees.
 struct InspectorView: View {
     @Environment(AppStore.self) private var store
     @Environment(WindowContext.self) private var context
     @Environment(\.openWindow) private var openWindow
 
-    /// Agents, minus channel sessions that don't need you: those show as one row per channel (`channelRows`).
+    /// Every profile's agents, minus channel sessions that don't need you: those show as one row per channel.
     private var agents: [TerminalSession] {
-        store.agents(in: context.inspectorShowsAllProfiles ? nil : context.profileID)
+        store.agents(in: nil)
             .filter { $0.state == .needsYou || ChannelHub.shared.membership(of: $0.id) == nil }
     }
 
     /// Channels with running sessions that aren't in `agents`, and those sessions.
     private var channelRows: [(Channel, [TerminalSession])] {
         let hub = ChannelHub.shared
-        let hidden = store.agents(in: context.inspectorShowsAllProfiles ? nil : context.profileID)
+        let hidden = store.agents(in: nil)
             .filter { $0.state != .needsYou }
             .compactMap { t in hub.membership(of: t.id).map { ($0.channel, t) } }
         return hub.channels.compactMap { c in
@@ -25,59 +26,70 @@ struct InspectorView: View {
         }
     }
 
-    /// Tally tile the user clicked to show only that state; nil shows every group.
-    @State private var filter: AgentState?
+    /// Idle sessions are folded into one row until the user opens it.
+    @State private var showsIdle = false
 
     var body: some View {
-        let list = agents
-        let focusedID = store.activeTerminal(in: context.profileID)?.id
-        let groups = InspectorGroup.allCases.filter { filter == nil || $0.state == filter }
-            .map { group in (group, list.filter { $0.state == group.state }) }
-            .filter { !$0.1.isEmpty }
         VStack(alignment: .leading, spacing: 0) {
             header
             switch context.inspectorTab {
-            case .agents: agentsTab(list: list, groups: groups, focusedID: focusedID)
+            case .agents: agentsTab
             case .files: FilesTab()
             case .worktrees: WorktreesTab()
             }
         }
         .background(Theme.panel)
+        // Results nobody opened for a few hours stop counting as new.
+        .task {
+            while !Task.isCancelled {
+                store.markStaleDoneSeen()
+                try? await Task.sleep(for: .seconds(600))
+            }
+        }
     }
 
-    @ViewBuilder
-    private func agentsTab(list: [TerminalSession], groups: [(InspectorGroup, [TerminalSession])],
-                           focusedID: UUID?) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            InspectorSegments(options: [(false, "This Profile"), (true, "All Profiles")],
-                              selection: Binding(get: { context.inspectorShowsAllProfiles },
-                                                 set: { context.inspectorShowsAllProfiles = $0 }))
-                .accessibilityLabel("Agent scope")
-            TallyView(agents: list, filter: $filter)
+    private var agentsTab: some View {
+        let list = agents
+        let focusedID = store.activeTerminal(in: context.profileID)?.id
+        let showsProfile = store.profiles.count > 1
+        let groups = InspectorGroup.allCases
+            .map { group in (group, list.filter { $0.state == group.state }) }
+            .filter { !$0.1.isEmpty }
+        let idle = list.filter { $0.state == .idle || $0.state == .shell }
+        let channels = channelRows
+        return VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(Theme.line).frame(height: 1)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if groups.isEmpty {
-                        Text(emptyMessage)
-                            .font(.system(size: 12)).foregroundStyle(Theme.faint)
-                            .padding(.horizontal, 4).padding(.top, 12)
+                        allQuiet
                     }
                     ForEach(groups, id: \.0) { group, items in
                         GroupHeader(title: group.title, count: items.count,
                                     action: group == .done ? ("Clear", { items.forEach { store.markSeen($0.id) } }) : nil)
                         ForEach(items) { t in
-                            AgentCard(terminal: t, showsProfile: context.inspectorShowsAllProfiles,
-                                      isFocused: t.id == focusedID,
+                            AgentCard(terminal: t, showsProfile: showsProfile, isFocused: t.id == focusedID,
                                       showProfile: { showProfile(of: t) })
                                 .padding(.bottom, 6)
                         }
                     }
-                    let channels = filter == nil ? channelRows : []
                     if !channels.isEmpty {
                         GroupHeader(title: "Channels", count: channels.count, action: nil)
                         ForEach(channels, id: \.0.id) { channel, sessions in
                             InspectorChannelRow(channel: channel, sessions: sessions)
                                 .padding(.bottom, 4)
+                        }
+                    }
+                    if !idle.isEmpty {
+                        IdleToggle(count: idle.count, expanded: showsIdle) {
+                            withAnimation(.easeInOut(duration: 0.15)) { showsIdle.toggle() }
+                        }
+                        if showsIdle {
+                            ForEach(idle) { t in
+                                AgentCard(terminal: t, showsProfile: showsProfile, isFocused: t.id == focusedID,
+                                          showProfile: { showProfile(of: t) })
+                                    .padding(.bottom, 6)
+                            }
                         }
                     }
                 }
@@ -86,12 +98,18 @@ struct InspectorView: View {
         }
     }
 
-    private var emptyMessage: String {
-        switch filter {
-        case nil: "No agents running."
-        case .needsYou: "Nothing waiting on you."
-        case let state?: "No agents \(InspectorGroup.allCases.first { $0.state == state }?.title.lowercased() ?? state.label)."
+    /// Shown when nothing needs you, runs or just finished.
+    private var allQuiet: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "checkmark.circle")
+                .font(.system(size: 20, weight: .light)).foregroundStyle(Theme.faint)
+            Text("All Quiet").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.muted)
+            Text("You'll get a notification when an agent needs you or finishes.")
+                .font(.system(size: 11)).foregroundStyle(Theme.faint)
+                .multilineTextAlignment(.center)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16).padding(.vertical, 24)
     }
 
     private var header: some View {
@@ -118,25 +136,23 @@ struct InspectorView: View {
     }
 }
 
-/// Groups in the order they're shown: what needs action first, then what's running, finished, and idle.
-/// Titles match the tally tiles.
+/// Groups in the order they're shown: what needs action first, then what's running, then what finished.
+/// Idle sessions are not a group: they fold into one row at the bottom.
 private enum InspectorGroup: CaseIterable {
-    case needsYou, working, done, idle
+    case needsYou, working, done
 
     var state: AgentState {
         switch self {
         case .needsYou: .needsYou
         case .working: .working
-        case .idle: .idle
         case .done: .done
         }
     }
 
     var title: String {
         switch self {
-        case .needsYou: "Needs you"
+        case .needsYou: "Needs You"
         case .working: "Working"
-        case .idle: "Waiting"
         case .done: "Done"
         }
     }
@@ -180,7 +196,7 @@ private struct InspectorTabButton: View {
     }
 }
 
-/// Two or three equal segments under the panel's top band (scope on Agents, Images / All Files on Files).
+/// Two or three equal segments under the panel's top band (Images / All Files on Files).
 struct InspectorSegments<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var selection: Value
@@ -211,55 +227,33 @@ struct InspectorSegments<Value: Hashable>: View {
     }
 }
 
-/// Count per state. Each tile filters the list to that state; clicking it again shows everything.
-private struct TallyView: View {
-    var agents: [TerminalSession]
-    @Binding var filter: AgentState?
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(InspectorGroup.allCases, id: \.self) { group in
-                TallyTile(state: group.state, label: group.title,
-                          count: agents.filter { $0.state == group.state }.count,
-                          selected: filter == group.state) {
-                    filter = filter == group.state ? nil : group.state
-                }
-            }
-        }
-        .padding(.horizontal, 10).padding(.bottom, 10)
-    }
-}
-
-private struct TallyTile: View {
-    let state: AgentState
-    let label: String
+/// "IDLE 19 ›": shows or hides the agents waiting for a prompt.
+private struct IdleToggle: View {
     let count: Int
-    let selected: Bool
+    let expanded: Bool
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text("\(count)")
-                    .font(.system(size: 16, weight: .medium, design: .monospaced).monospacedDigit())
-                    .foregroundStyle(count == 0 ? Theme.faint : Theme.color(for: state))
-                Text(label)
-                    .font(.system(size: 10.5)).foregroundStyle(selected ? Theme.fg : Theme.muted)
-                    .lineLimit(1).minimumScaleFactor(0.8)
+            HStack(spacing: 8) {
+                Text("IDLE")
+                Text("\(count)").monospacedDigit()
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 7).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.raise))
-            .overlay(RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(selected ? Theme.color(for: state) : (hovering ? Theme.line2 : .clear)))
-            .contentShape(RoundedRectangle(cornerRadius: 6))
+            .font(.system(size: 11)).tracking(0.77)
+            .foregroundStyle(hovering ? Theme.muted : Theme.faint)
+            .padding(.horizontal, 4).padding(.top, 12).padding(.bottom, 6)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(selected ? "Show all agents" : "Show only \(label.lowercased())")
-        .accessibilityLabel("\(count) \(label)")
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(expanded ? "Hide idle sessions" : "Show idle sessions")
+        .accessibilityLabel("\(count) idle sessions")
+        .accessibilityAddTraits(expanded ? .isSelected : [])
     }
 }
 
@@ -301,7 +295,7 @@ struct GroupHeader: View {
     var count: Int
     /// Optional trailing text button, e.g. "Clear" on Done.
     var action: (String, () -> Void)?
-    var actionHelp = "Move every done agent to Waiting"
+    var actionHelp = "Move every done agent to Idle"
     /// Optional faint text on the right, e.g. a project's total size.
     var trailing: String?
     /// Optional `…` menu at the end, e.g. a project's bulk actions.

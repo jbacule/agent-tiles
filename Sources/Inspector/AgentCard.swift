@@ -25,8 +25,6 @@ struct AgentCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if hovering, !needsYou {
                     hoverActions(background: background)
-                } else if background {
-                    Chip(text: "background")
                 }
             }
             .frame(minHeight: 20)

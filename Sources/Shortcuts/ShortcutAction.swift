@@ -25,7 +25,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     // Agents
     case jumpToWaitingAgent, allow, allowAlways, deny
     // View
-    case search, toggleSidebar, toggleInspector, toggleAllProfilesAgents, zoomIn, zoomOut, actualSize
+    case search, toggleSidebar, toggleInspector, zoomIn, zoomOut, actualSize
     case toggleBrain, toggleChannels
     // Profiles
     case nextProfile, previousProfile, newProfile, profileSettings
@@ -45,7 +45,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
              .endTerminal, .toggleChat: .panes
         case .nextTab, .previousTab, .closeTab, .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .lastTab: .tabs
         case .jumpToWaitingAgent, .allow, .allowAlways, .deny: .agents
-        case .search, .toggleSidebar, .toggleInspector, .toggleAllProfilesAgents, .zoomIn, .zoomOut, .actualSize,
+        case .search, .toggleSidebar, .toggleInspector, .zoomIn, .zoomOut, .actualSize,
              .toggleBrain, .toggleChannels: .view
         default: .profiles
         }
@@ -82,7 +82,6 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .search: return "Search…"
         case .toggleSidebar: return "Toggle Sidebar"
         case .toggleInspector: return "Toggle Agents Panel"
-        case .toggleAllProfilesAgents: return "Show Agents From All Profiles"
         case .zoomIn: return "Bigger Text"
         case .zoomOut: return "Smaller Text"
         case .actualSize: return "Actual Text Size"
@@ -143,7 +142,6 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .search: return .cmd("p")
         case .toggleSidebar: return KeyBinding(key: "s", command: true, control: true)
         case .toggleInspector: return KeyBinding(key: "i", command: true, control: true)
-        case .toggleAllProfilesAgents: return nil
         case .zoomIn: return .cmd("=")
         case .zoomOut: return .cmd("-")
         case .actualSize: return .cmd("0")

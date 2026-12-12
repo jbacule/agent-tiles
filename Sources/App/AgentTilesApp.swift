@@ -70,10 +70,6 @@ final class WindowContext {
     var showPalette = false
     /// A sheet the sidebar should present ("addFolder" / "newProfile"), requested from elsewhere (the palette).
     var requestedSheet: String?
-    /// Inspector shows agents for this profile only, or all profiles.
-    var inspectorShowsAllProfiles = UserDefaults.standard.bool(forKey: "window.inspectorAllProfiles") {
-        didSet { UserDefaults.standard.set(inspectorShowsAllProfiles, forKey: "window.inspectorAllProfiles") }
-    }
 
     /// Agents panel tab: Agents, Files or Worktrees.
     var inspectorTab = UserDefaults.standard.string(forKey: "window.inspectorTab").flatMap(InspectorTab.init) ?? .agents {

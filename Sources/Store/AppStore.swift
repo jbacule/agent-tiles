@@ -247,6 +247,7 @@ final class AppStore {
 
     func focus(_ terminalID: UUID) {
         guard let t = terminals[terminalID] else { return }
+        markSeen(terminalID)   // Opening a finished agent is seeing it.
         lastFocusRequest = FocusRequest(terminalID: terminalID, profileID: t.profileID)
         var ws = workspace(t.profileID)
         if let tab = ws.tabs.first(where: { $0.layout.contains(terminalID) }) {
@@ -268,6 +269,7 @@ final class AppStore {
 
     func setActiveTerminal(_ terminalID: UUID) {
         guard let t = terminals[terminalID] else { return }
+        markSeen(terminalID)
         workspaces[t.profileID, default: Workspace()].activeTerminalID = terminalID
     }
 
@@ -338,6 +340,14 @@ final class AppStore {
     func markSeen(_ terminalID: UUID) {
         guard terminals[terminalID]?.state == .done else { return }
         update(terminalID, state: .idle)
+    }
+
+    /// Done agents nobody opened for `age`: back to idle, so the agents panel only lists recent results.
+    func markStaleDoneSeen(olderThan age: TimeInterval = 4 * 3600) {
+        let cutoff = Date.now.addingTimeInterval(-age)
+        for t in terminals.values where t.state == .done && (t.turnEndedAt ?? t.updatedAt) < cutoff {
+            markSeen(t.id)
+        }
     }
 
     func answer(_ terminalID: UUID, _ answer: PermissionAnswer) {
