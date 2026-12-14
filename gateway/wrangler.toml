@@ -1,11 +1,15 @@
 # Agent Tiles gateway for Claude Duet. Deploy from this folder with `npx wrangler deploy` (see README.md).
 name = "agent-tiles-gateway"
 main = "src/index.js"
+# Josh's personal Cloudflare account.
+account_id = "021f71e88e1a2621cdd50892de519c20"
 compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
 
 [vars]
 # This Worker's own address, exactly as you'll paste it into Claude Duet minus "/mcp".
-GATEWAY_URL = "https://agent-tiles-gateway.REPLACE-ME.workers.dev"
+GATEWAY_URL = "https://agent-tiles-gateway.jbacule.workers.dev"
 # "1" refuses /mcp and /token from anywhere but Anthropic's egress range (160.79.104.0/21).
 ANTHROPIC_ONLY = "0"
 # "1" lets MCP Inspector (http://localhost callbacks) register, for testing. Turn it off afterwards.
@@ -14,10 +18,9 @@ ALLOW_LOCALHOST_REDIRECTS = "0"
 EXTRA_REDIRECT_URIS = ""
 
 # OAuth clients, grants and tokens (stored hashed and encrypted by @cloudflare/workers-oauth-provider).
-# Create with `npx wrangler kv namespace create OAUTH_KV` and paste the id here.
 [[kv_namespaces]]
 binding = "OAUTH_KV"
-id = "REPLACE-WITH-KV-NAMESPACE-ID"
+id = "145614c88a0649d4898a2dfde8034312"
 
 [[durable_objects.bindings]]
 name = "MAC_LINK"
