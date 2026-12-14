@@ -1,0 +1,35 @@
+# Agent Tiles gateway for Claude Duet. Deploy from this folder with `npx wrangler deploy` (see README.md).
+name = "agent-tiles-gateway"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+
+[vars]
+# This Worker's own address, exactly as you'll paste it into Claude Duet minus "/mcp".
+GATEWAY_URL = "https://agent-tiles-gateway.REPLACE-ME.workers.dev"
+# "1" refuses /mcp and /token from anywhere but Anthropic's egress range (160.79.104.0/21).
+ANTHROPIC_ONLY = "0"
+# "1" lets MCP Inspector (http://localhost callbacks) register, for testing. Turn it off afterwards.
+ALLOW_LOCALHOST_REDIRECTS = "0"
+# Other OAuth callbacks to accept, comma-separated.
+EXTRA_REDIRECT_URIS = ""
+
+# OAuth clients, grants and tokens (stored hashed and encrypted by @cloudflare/workers-oauth-provider).
+# Create with `npx wrangler kv namespace create OAUTH_KV` and paste the id here.
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "REPLACE-WITH-KV-NAMESPACE-ID"
+
+[[durable_objects.bindings]]
+name = "MAC_LINK"
+class_name = "MacLink"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MacLink"]
+
+# Secrets (npx wrangler secret put <NAME>), never in this file:
+#   GITHUB_CLIENT_ID        GitHub OAuth app's client id
+#   GITHUB_CLIENT_SECRET    GitHub OAuth app's client secret
+#   ALLOWED_GITHUB_ID       your numeric GitHub user id (gh api user --jq .id)
+#   COOKIE_ENCRYPTION_KEY   32+ random characters (openssl rand -hex 32), signs the "remember this app" cookie
+#   MAC_PAIRING_CODE        12+ random characters (openssl rand -hex 16), entered once in Agent Tiles to pair

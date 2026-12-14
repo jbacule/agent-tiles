@@ -9,6 +9,7 @@ struct SettingsView: View {
         case shortcuts = "Shortcuts"
         case notifications = "Notifications"
         case mobile = "Mobile"
+        case duet = "Claude Duet"
         case about = "About"
         var id: String { rawValue }
         var icon: String {
@@ -18,6 +19,7 @@ struct SettingsView: View {
             case .shortcuts: "keyboard"
             case .notifications: "bell"
             case .mobile: "iphone"
+            case .duet: "point.3.connected.trianglepath.dotted"
             case .about: "info.circle"
             }
         }
@@ -70,6 +72,7 @@ struct SettingsView: View {
                 case .shortcuts: ShortcutSettingsView()
                 case .notifications: NotificationSettingsView()
                 case .mobile: MobileSettingsView()
+                case .duet: DuetSettingsView()
                 case .about: AboutSettingsView()
                 }
             }

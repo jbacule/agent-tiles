@@ -1,0 +1,16 @@
+{
+  "name": "agent-tiles-gateway",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.4.2"
+  },
+  "devDependencies": {
+    "wrangler": "4.120.1"
+  }
+}

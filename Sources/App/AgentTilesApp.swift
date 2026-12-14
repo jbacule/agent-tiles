@@ -20,6 +20,8 @@ struct AgentTilesApp: App {
         RemoteServer.install(on: store)         // Sources/Services (server for the iPhone app, when on)
         PromptQueue.install(on: store)          // Sources/Services (chat messages held until a turn ends)
         ChannelHub.install(on: store)           // Sources/Channels (groups of projects messaged together)
+        DuetTasks.install(on: store)            // Sources/Services (Claude Duet tasks, guard rails, keep-awake)
+        GatewayClient.install()                 // Sources/Services (outbound link to the Claude Duet gateway)
         _store = State(initialValue: store)
     }
 

@@ -44,6 +44,9 @@ final class AppStore {
     /// Called each time Claude ends a turn (its Stop hook), even when the terminal was already done: a message
     /// Claude Code had queued runs as a turn of its own right after, without a state change in between.
     @ObservationIgnored var turnObservers: [(TerminalSession) -> Void] = []
+    /// Extra launch arguments and environment for a terminal that doesn't carry its own (one restored at launch).
+    /// Set by `DuetTasks`, so a remote task resumed after a restart keeps its guard rails.
+    @ObservationIgnored var launchExtras: ((TerminalSession) -> LaunchExtras?)?
 
     /// The last time something asked to show a terminal (`focus`): a window showing a channel in its center
     /// switches back to its terminals (`WorkspaceView`). Each request is new, even for the same terminal.
@@ -181,10 +184,13 @@ final class AppStore {
     /// Start a fresh Claude session in a project (optionally with a prompt). With `inWorktree`, Claude creates a
     /// git worktree under `.claude/worktrees/` on its own branch and asks whether to keep it when it exits.
     /// With `mode` nil the terminal starts in the background (no tab), as the MCP control server does.
+    /// `workingDirectory` starts Claude in another folder of the project (a worktree made beforehand);
+    /// `extraArgs` go right after `claude` and `extraEnv` into the terminal's environment (remote tasks).
     @discardableResult
-    func newClaude(in projectID: UUID, prompt: String? = nil, inWorktree: Bool = false, mode: OpenMode?) -> UUID? {
+    func newClaude(in projectID: UUID, prompt: String? = nil, inWorktree: Bool = false, mode: OpenMode?,
+                   workingDirectory: String? = nil, extraArgs: [String] = [], extraEnv: [String: String] = [:]) -> UUID? {
         guard let project = project(projectID) else { return nil }
-        var cmd = ["claude"]
+        var cmd = ["claude"] + extraArgs
         // `--worktree` takes an optional name, so a prompt after it would be read as the name: Claude picks
         // the name unless there is a prompt to follow.
         if inWorktree {
@@ -193,7 +199,9 @@ final class AppStore {
         }
         if let prompt, !prompt.isEmpty { cmd.append(prompt) }
         let t = TerminalSession(profileID: project.profileID, projectID: projectID, title: prompt ?? "New session",
-                                state: prompt == nil ? .idle : .working, workingDirectory: project.path, launchCommand: cmd)
+                                state: prompt == nil ? .idle : .working, workingDirectory: workingDirectory ?? project.path,
+                                launchCommand: cmd)
+        if !extraEnv.isEmpty { t.launchExtras = LaunchExtras(environment: extraEnv) }
         launch(t, mode: mode, tabTitle: project.name)
         return t.id
     }

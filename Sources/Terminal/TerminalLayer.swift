@@ -81,11 +81,15 @@ final class PTYBackend: NSObject, TerminalBackend {
         view.palette = palette(for: terminal.id)
 
         let claudeDir = store.map { $0.claudeDirectory(forProfile: terminal.profileID) } ?? ClaudeAccounts.commandDirectory
-        let env = Self.environment(for: terminal.id, claudeDirectory: claudeDir)
+        var env = Self.environment(for: terminal.id, claudeDirectory: claudeDir)
+        // A restored remote task gets its guard rails back from the store (its own extras weren't saved).
+        let restored = terminal.launchExtras == nil ? store?.launchExtras?(terminal) : nil
+        if let extras = terminal.launchExtras ?? restored { env.merge(extras.environment) { $1 } }
         let shell = Self.loginShell(env)
         let shellName = (shell as NSString).lastPathComponent
         var args: [String] = ["-l"]
         if var command = terminal.launchCommand, !command.isEmpty {
+            if let restored, command.first == "claude" { command.insert(contentsOf: restored.arguments, at: 1) }
             // `command claude` skips a `claude` shell alias (which may pin another CLAUDE_CONFIG_DIR),
             // so the profile's Claude account from the environment wins.
             if command.first == "claude" { command.insert("command", at: 0) }

@@ -1,5 +1,11 @@
 import Foundation
 
+/// Where an MCP request came from. `.remote` is Claude Duet through the gateway (`GatewayClient`): it sees only
+/// `DuetTools`, never the local tools.
+enum ControlTransport {
+    case local, remote
+}
+
 /// A local MCP server so an outside controller (Jasper, or any Claude Code session) can see and steer agents.
 ///
 /// Transport: a Unix socket (`<support folder>/mcp.sock`, mode 0600) speaking MCP's stdio framing, one JSON-RPC
@@ -83,7 +89,7 @@ enum ControlServer {
     // MARK: JSON-RPC
 
     /// Handles one incoming line; returns the reply line, or nil for notifications.
-    static func handle(_ line: String) async -> String? {
+    static func handle(_ line: String, transport: ControlTransport = .local) async -> String? {
         guard let data = line.data(using: .utf8),
               let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return encode(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": "Parse error"]])
@@ -95,6 +101,10 @@ enum ControlServer {
         func reply(_ result: Any) -> String? { encode(["jsonrpc": "2.0", "id": id, "result": result]) }
         func failure(_ code: Int, _ text: String) -> String? {
             encode(["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": text]])
+        }
+
+        if transport == .remote {
+            return await handleRemote(method: method, params: params, reply: reply, failure: failure)
         }
 
         switch method {
@@ -124,6 +134,43 @@ enum ControlServer {
             }
             var body: [String: Any] = ["content": [["type": "text", "text": text]]]
             if case .failure = result { body["isError"] = true }
+            return reply(body)
+        default:
+            return failure(-32601, "Method not found: \(method)")
+        }
+    }
+
+    /// Claude Duet's side: `DuetTools` only, every call written to the audit log.
+    private static func handleRemote(method: String, params: [String: Any], reply: (Any) -> String?,
+                                     failure: (Int, String) -> String?) async -> String? {
+        switch method {
+        case "initialize":
+            return reply([
+                "protocolVersion": params["protocolVersion"] as? String ?? "2025-06-18",
+                "capabilities": ["tools": [String: Any]()],
+                "serverInfo": ["name": "agent-tiles", "title": "Agent Tiles",
+                               "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"],
+                "instructions": DuetTools.instructions,
+            ])
+        case "ping":
+            return reply([String: Any]())
+        case "tools/list":
+            return reply(["tools": DuetTools.definitions])
+        case "tools/call":
+            guard let store else { return failure(-32603, "Agent Tiles isn't ready.") }
+            let name = params["name"] as? String ?? ""
+            let args = params["arguments"] as? [String: Any] ?? [:]
+            let result = await DuetTools.call(name, args, store: store)
+            DuetAudit.append(result.audit)
+            var text = result.text
+            var body: [String: Any] = [:]
+            if let json = result.json,
+               let data = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+                text += "\n\n" + String(decoding: data, as: UTF8.self)
+                body["structuredContent"] = json
+            }
+            body["content"] = [["type": "text", "text": text]]
+            if result.isError { body["isError"] = true }
             return reply(body)
         default:
             return failure(-32601, "Method not found: \(method)")

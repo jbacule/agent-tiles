@@ -21,6 +21,9 @@ struct Profile: Identifiable, Codable, Hashable {
 
     var projectSort: ProjectSort { projectSortID.flatMap(ProjectSort.init(rawValue:)) ?? .manual }
 
+    /// What Claude Duet (the remote connector) may do here; nil is off. See `DuetAccess`.
+    var duet: DuetAccess?
+
     var initial: String { String(name.prefix(1)).uppercased() }
 }
 
@@ -57,6 +60,10 @@ struct Project: Identifiable, Codable, Hashable {
     var path: String
     var gitBranch: String?
     var isExpanded: Bool = true
+    /// Shell command that creates a worktree for a remote (Claude Duet) task, for repos with their own layout.
+    /// Runs in the project folder with `AGENT_TILES_BRANCH`, `AGENT_TILES_TICKET` and `AGENT_TILES_SLUG` set and
+    /// prints the new worktree's path as its last line. nil uses `.claude/worktrees/<slug>`.
+    var worktreeCommand: String?
 
     var name: String { URL(fileURLWithPath: path).lastPathComponent }
     var initial: String { String(name.prefix(1)).uppercased() }
@@ -194,6 +201,9 @@ final class TerminalSession: Identifiable {
     var showsChat = false
     /// Executable + arguments started in the PTY (through the login shell).
     let launchCommand: [String]?
+    /// Extra `claude` arguments and environment for this terminal (remote Claude Duet tasks). A restored terminal
+    /// gets them from `AppStore.launchExtras` instead.
+    var launchExtras: LaunchExtras?
 
     init(id: UUID = UUID(), profileID: UUID, projectID: UUID, claudeSessionID: String? = nil,
          title: String, state: AgentState, workingDirectory: String, launchCommand: [String]?) {
@@ -208,6 +218,13 @@ final class TerminalSession: Identifiable {
     }
 
     var isAgent: Bool { state != .shell }
+}
+
+/// Arguments put right after `claude` and variables added to a terminal's environment (after the inherited
+/// `CLAUDE*` variables are removed).
+struct LaunchExtras: Hashable {
+    var arguments: [String] = []
+    var environment: [String: String] = [:]
 }
 
 // MARK: - Schedules and usage
