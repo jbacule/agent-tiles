@@ -1,9 +1,15 @@
 import Foundation
 
-/// A channel saved on this Mac: its projects, each project's Claude session for it, and the conversation.
+/// A channel saved on this Mac: its profile, its projects (all in that profile), each project's Claude session
+/// for it, and the conversation.
 struct Channel: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
+    /// The profile it belongs to. Nil only in channels saved before channels had a profile; `ChannelHub.load`
+    /// fills it in from the first project.
+    var profileID: UUID?
+    /// The group it's filed under in the sidebar, if any (`ChannelGroup`).
+    var groupID: UUID?
     /// In the order they were added.
     var projectIDs: [UUID]
     var createdAt = Date.now
@@ -11,8 +17,7 @@ struct Channel: Codable, Identifiable, Equatable {
     /// the terminal ends or the app restarts.
     var sessions: [String: String] = [:]
     var messages: [ChannelMessage] = []
-    /// Whether an agent's @mention passes its reply to another project's agent. Nil: on unless the channel's
-    /// projects are in more than one profile (replies would cross accounts, often clients). Optional, like the
+    /// Whether an agent's @mention passes its reply to another project's agent. Nil: on. Optional, like the
     /// fields below, so channels saved before it still load.
     var agentsCanMessage: Bool?
     /// The end record of the last turn posted, per Claude session (`ChannelHub.postedTurn`), so a restart
@@ -20,8 +25,17 @@ struct Channel: Codable, Identifiable, Equatable {
     var postedTurns: [String: String]?
 }
 
-/// Channels: groups of projects you message together, from the Mac (`ChannelsView`) or the phone
-/// (`RemoteServer`). Saved in `<support folder>/channels.json`.
+/// A named folder of channels in one profile's sidebar.
+struct ChannelGroup: Codable, Identifiable, Equatable, Sendable {
+    var id = UUID()
+    var profileID: UUID
+    var name: String
+    var collapsed = false
+}
+
+/// Channels: groups of projects in one profile you message together, from the Mac (`ChannelsView`) or the phone
+/// (`RemoteServer`), filed into groups (`ChannelGroup`). Saved in `<support folder>/channels.json` and
+/// `channel-groups.json`.
 ///
 /// Each project gets its own Claude session per channel, running in the background on the project's profile
 /// account. Sending finds that session's terminal (or resumes the session, or starts one) and types the message
@@ -33,6 +47,7 @@ final class ChannelHub {
     static let shared = ChannelHub()
 
     private(set) var channels: [Channel] = []
+    private(set) var groups: [ChannelGroup] = []
     /// Running terminals: channel id → project id → terminal id. Not observed: views read it while drawing
     /// (`agent(channelID:projectID:)` adopts terminals); `revision` changes when a session starts.
     @ObservationIgnored private var live: [UUID: [UUID: UUID]] = [:]
@@ -68,6 +83,14 @@ final class ChannelHub {
 
     func channel(_ id: UUID) -> Channel? { channels.first { $0.id == id } }
 
+    func channels(in profileID: UUID) -> [Channel] { channels.filter { $0.profileID == profileID } }
+
+    func groups(in profileID: UUID) -> [ChannelGroup] {
+        groups.filter { $0.profileID == profileID }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func group(_ id: UUID) -> ChannelGroup? { groups.first { $0.id == id } }
+
     /// The channel's projects that still exist.
     func members(of channel: Channel) -> [Project] {
         guard let store else { return [] }
@@ -85,14 +108,9 @@ final class ChannelHub {
         return t
     }
 
-    /// Whether the channel's projects are in more than one profile (so more than one Claude account).
-    func spansProfiles(_ channel: Channel) -> Bool {
-        Set(members(of: channel).map(\.profileID)).count > 1
-    }
-
     /// Whether agents' @mentions are passed on in this channel (see `Channel.agentsCanMessage`).
     func agentsCanMessage(_ channel: Channel) -> Bool {
-        channel.agentsCanMessage ?? !spansProfiles(channel)
+        channel.agentsCanMessage ?? true
     }
 
     /// Who a message goes to, as `send` picks them: `targets` when given, else @mentions, else every project.
@@ -121,28 +139,31 @@ final class ChannelHub {
 
     // MARK: Editing
 
+    /// Creates a channel in `profileID`. Projects from other profiles are left out.
     @discardableResult
-    func create(name: String, projectIDs: [UUID], agentsCanMessage: Bool? = nil) -> Channel {
-        var c = Channel(name: uniqueName(ChannelNames.clean(name)), projectIDs: unique(projectIDs))
+    func create(name: String, profileID: UUID, projectIDs: [UUID], agentsCanMessage: Bool? = nil,
+                groupID: UUID? = nil) -> Channel {
+        var c = Channel(name: uniqueName(ChannelNames.clean(name), in: profileID), profileID: profileID,
+                        projectIDs: inProfile(unique(projectIDs), profileID))
+        c.groupID = groupID.flatMap { group($0)?.profileID == profileID ? $0 : nil }
         c.agentsCanMessage = agentsCanMessage
         c.messages.append(ChannelMessage(kind: .note, text: "Channel created" + projectList(c.projectIDs, prefix: " with ")))
         if !self.agentsCanMessage(c) {
-            c.messages.append(ChannelMessage(kind: .note, text: "Agents can't message each other here"
-                + (spansProfiles(c) ? " (its projects use different accounts)" : "") + ". Turn it on in Edit Channel."))
+            c.messages.append(ChannelMessage(kind: .note, text: "Agents can't message each other here. Turn it on in Edit Channel."))
         }
         channels.append(c)
         save()
         return c
     }
 
-    /// `agentsCanMessage` nil leaves the setting as it is.
+    /// `agentsCanMessage` nil leaves the setting as it is. Projects from another profile are left out.
     func update(_ id: UUID, name: String, projectIDs: [UUID], agentsCanMessage: Bool? = nil) {
         guard let i = channels.firstIndex(where: { $0.id == id }) else { return }
         let clean = ChannelNames.clean(name)
-        let ids = unique(projectIDs)
+        let ids = channels[i].profileID.map { inProfile(unique(projectIDs), $0) } ?? unique(projectIDs)
         let old = channels[i]
         if !clean.isEmpty, clean != old.name {
-            channels[i].name = uniqueName(clean, except: id)
+            channels[i].name = uniqueName(clean, in: old.profileID, except: id)
             note(i, "Renamed to #\(channels[i].name)")
         }
         let added = ids.filter { !old.projectIDs.contains($0) }
@@ -176,6 +197,51 @@ final class ChannelHub {
     func clearMessages(_ id: UUID) {
         guard let i = channels.firstIndex(where: { $0.id == id }) else { return }
         channels[i].messages = []
+        save()
+    }
+
+    // MARK: Groups
+
+    /// Creates a group, or renames one when `id` names an existing group. Returns it.
+    @discardableResult
+    func saveGroup(_ id: UUID?, name raw: String, profileID: UUID) -> ChannelGroup? {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        if let id, let i = groups.firstIndex(where: { $0.id == id }) {
+            groups[i].name = name
+            saveGroups()
+            return groups[i]
+        }
+        let g = ChannelGroup(profileID: profileID, name: name)
+        groups.append(g)
+        saveGroups()
+        return g
+    }
+
+    /// Deletes a group. Its channels stay, ungrouped.
+    func deleteGroup(_ id: UUID) {
+        groups.removeAll { $0.id == id }
+        var changed = false
+        for i in channels.indices where channels[i].groupID == id {
+            channels[i].groupID = nil
+            changed = true
+        }
+        saveGroups()
+        if changed { save() }
+    }
+
+    func setCollapsed(_ id: UUID, _ collapsed: Bool) {
+        guard let i = groups.firstIndex(where: { $0.id == id }), groups[i].collapsed != collapsed else { return }
+        groups[i].collapsed = collapsed
+        saveGroups()
+    }
+
+    /// Files a channel under a group of its profile, or takes it out of its group with nil.
+    func setGroup(_ channelID: UUID, _ groupID: UUID?) {
+        guard let i = channels.firstIndex(where: { $0.id == channelID }) else { return }
+        if let groupID, group(groupID)?.profileID != channels[i].profileID { return }
+        guard channels[i].groupID != groupID else { return }
+        channels[i].groupID = groupID
         save()
     }
 
@@ -419,9 +485,15 @@ final class ChannelHub {
                     return who + (line.count > 120 ? String(line.prefix(119)) + "…" : line)
                 },
                 agentsCanMessage: agentsCanMessage(c),
-                crossProfile: spansProfiles(c),
-                lastDate: last?.date)
+                crossProfile: false,
+                lastDate: last?.date,
+                profileID: c.profileID,
+                groupID: c.groupID)
         }
+    }
+
+    func remoteGroups() -> [RemoteChannelGroup] {
+        groups.map { RemoteChannelGroup(id: $0.id, profileID: $0.profileID, name: $0.name) }
     }
 
     // MARK: Helpers
@@ -442,15 +514,19 @@ final class ChannelHub {
         return names.isEmpty ? "" : prefix + names.joined(separator: ", ")
     }
 
+    private func inProfile(_ ids: [UUID], _ profileID: UUID) -> [UUID] {
+        ids.filter { store?.project($0)?.profileID == profileID }
+    }
+
     private func unique(_ ids: [UUID]) -> [UUID] {
         var seen = Set<UUID>()
         return ids.filter { seen.insert($0).inserted }
     }
 
-    /// "General", "General 2", … so channels can be told apart by name (on the phone and in `[#name]`).
-    private func uniqueName(_ name: String, except id: UUID? = nil) -> String {
+    /// "General", "General 2", … so a profile's channels can be told apart by name (on the phone and in `[#name]`).
+    private func uniqueName(_ name: String, in profileID: UUID?, except id: UUID? = nil) -> String {
         let base = name.isEmpty ? "general" : name
-        let taken = Set(channels.filter { $0.id != id }.map { $0.name.lowercased() })
+        let taken = Set(channels.filter { $0.id != id && $0.profileID == profileID }.map { $0.name.lowercased() })
         var candidate = base
         var n = 2
         while taken.contains(candidate.lowercased()) {
@@ -463,20 +539,54 @@ final class ChannelHub {
     // MARK: Persistence
 
     private var url: URL { AppPaths.supportDirectory.appendingPathComponent("channels.json") }
+    private var groupsURL: URL { AppPaths.supportDirectory.appendingPathComponent("channel-groups.json") }
 
     private func save() {
+        guard !AppPaths.isRunningTests else { return }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
         if let data = try? encoder.encode(channels) { try? data.write(to: url, options: .atomic) }
     }
 
+    private func saveGroups() {
+        guard !AppPaths.isRunningTests else { return }
+        if let data = try? JSONEncoder().encode(groups) { try? data.write(to: groupsURL, options: .atomic) }
+    }
+
     private func load() {
+        if let data = try? Data(contentsOf: groupsURL), let list = try? JSONDecoder().decode([ChannelGroup].self, from: data) {
+            groups = list
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         guard let data = try? Data(contentsOf: url),
               let list = try? decoder.decode([Channel].self, from: data) else { return }
-        channels = list
-        for c in list { postedTurn.merge(c.postedTurns ?? [:]) { $1 } }
+        let migrated = Self.scopedToProfiles(list) { self.store?.project($0)?.profileID }
+        channels = migrated
+        for c in migrated { postedTurn.merge(c.postedTurns ?? [:]) { $1 } }
+        if migrated != list { save() }
+    }
+
+    /// Gives channels saved before channels had a profile the profile of their first known project, and leaves out
+    /// projects known to be in another profile (with a note). Nothing is deleted: a channel whose projects are all
+    /// unknown keeps a nil profile, and unknown projects stay.
+    nonisolated static func scopedToProfiles(_ list: [Channel], profileOf: (UUID) -> UUID?) -> [Channel] {
+        list.map { c in
+            var c = c
+            if c.profileID == nil {
+                guard let profile = c.projectIDs.lazy.compactMap(profileOf).first else { return c }
+                c.profileID = profile
+            }
+            let kept = c.projectIDs.filter { profileOf($0).map { $0 == c.profileID } ?? true }
+            let dropped = c.projectIDs.count - kept.count
+            if dropped > 0 {
+                for p in c.projectIDs where !kept.contains(p) { c.sessions[p.uuidString] = nil }
+                c.projectIDs = kept
+                c.messages.append(ChannelMessage(kind: .note, text: "Channels now belong to one profile: removed "
+                    + "\(dropped) project\(dropped == 1 ? "" : "s") from another profile."))
+            }
+            return c
+        }
     }
 }
 

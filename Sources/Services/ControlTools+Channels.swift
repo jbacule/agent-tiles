@@ -7,19 +7,19 @@ extension ControlTools {
     static var channelDefinitions: [[String: Any]] {
         [
             tool("list_channels",
-                 "Channels: groups of projects (from any profile) messaged together. Each with its projects, each project's "
-                    + "channel session (agent id and state, or none before its first message), how many messages it has and "
-                    + "when it was last active. Doesn't include what was said.",
-                 [:], readOnly: true),
+                 "Channels: groups of one profile's projects messaged together, filed into groups. Each with its profile, "
+                    + "group, projects, each project's channel session (agent id and state, or none before its first message), "
+                    + "how many messages it has and when it was last active. Doesn't include what was said.",
+                 ["profile_id": string("Only this profile's channels (from list_profiles).")], readOnly: true),
             tool("create_channel",
-                 "Create a channel from projects (any profiles). Each project gets its own Claude session for it with the "
-                    + "first message to that project, on its profile's account.",
+                 "Create a channel from projects of one profile. Each project gets its own Claude session for it with the "
+                    + "first message to that project, on the profile's account.",
                  ["name": string("Channel name, such as client-x."),
-                  "project_ids": ["type": "array", "items": ["type": "string"], "description": "Projects (from list_projects)."],
+                  "project_ids": ["type": "array", "items": ["type": "string"],
+                                  "description": "Projects (from list_projects), all in the same profile."],
                   "agents_can_message": ["type": "boolean",
                                          "description": "Whether an agent's @mention passes its reply to another project's agent. "
-                                            + "Default: on, or off when the projects are in different profiles (accounts). "
-                                            + "Turn it on for mixed profiles only when the user asks."]],
+                                            + "Default: on."]],
                  required: ["name", "project_ids"]),
             tool("read_channel",
                  "Read a channel's messages, oldest first: what was posted (by the user or the Assistant), each agent's "
@@ -45,7 +45,10 @@ extension ControlTools {
     /// Nil when `name` isn't a channel tool.
     static func callChannelTool(_ name: String, _ args: [String: Any], store: AppStore) -> Result? {
         switch name {
-        case "list_channels": return .success(["channels": ChannelHub.shared.channels.map { channelInfo($0, store) }])
+        case "list_channels":
+            let profile = (args["profile_id"] as? String).flatMap(UUID.init(uuidString:))
+            let list = profile.map(ChannelHub.shared.channels(in:)) ?? ChannelHub.shared.channels
+            return .success(["channels": list.map { channelInfo($0, store) }])
         case "create_channel": return createChannel(args, store)
         case "post_to_channel": return postToChannel(args, store)
         case "read_channel": return readChannel(args, store)
@@ -64,8 +67,13 @@ extension ControlTools {
             }
             ids.append(id)
         }
-        guard !ids.isEmpty else { return .failure(Failure(message: "project_ids is empty.")) }
-        let channel = ChannelHub.shared.create(name: name, projectIDs: ids,
+        guard let first = ids.first, let profileID = store.project(first)?.profileID else {
+            return .failure(Failure(message: "project_ids is empty."))
+        }
+        guard ids.allSatisfy({ store.project($0)?.profileID == profileID }) else {
+            return .failure(Failure(message: "A channel's projects must all be in one profile."))
+        }
+        let channel = ChannelHub.shared.create(name: name, profileID: profileID, projectIDs: ids,
                                                agentsCanMessage: args["agents_can_message"] as? Bool)
         return .success(["channel": channelInfo(channel, store)])
     }
@@ -164,12 +172,12 @@ extension ControlTools {
             "projects": hub.members(of: c).map { p -> [String: Any] in
                 let agent = hub.agent(channelID: c.id, projectID: p.id)
                 return ["project_id": p.id.uuidString, "name": p.name,
-                        "profile": store.profile(p.profileID)?.name ?? "",
                         "agent_id": agent?.id.uuidString ?? NSNull(),
                         "state": agent.map { channelStateName($0.state) } ?? "no_session"]
             },
+            "profile": c.profileID.flatMap { store.profile($0)?.name } ?? NSNull(),
+            "group": c.groupID.flatMap { hub.group($0)?.name } ?? NSNull(),
             "agents_can_message": hub.agentsCanMessage(c),
-            "mixed_profiles": hub.spansProfiles(c),
             "messages": c.messages.filter { $0.kind != .note }.count,
             "last_activity": c.messages.last.map { ISO8601DateFormatter().string(from: $0.date) } ?? NSNull(),
         ]

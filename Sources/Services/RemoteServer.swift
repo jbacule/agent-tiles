@@ -444,13 +444,52 @@ final class RemoteServer {
                 guard ChannelHub.shared.channel(channelID) != nil else { return "That channel was deleted." }
                 ChannelHub.shared.update(channelID, name: name, projectIDs: valid, agentsCanMessage: agentsCanMessage)
             } else {
-                ChannelHub.shared.create(name: name, projectIDs: valid, agentsCanMessage: agentsCanMessage)
+                guard let profileID = valid.first.flatMap({ store.project($0)?.profileID }) else { return "Pick a project." }
+                guard valid.allSatisfy({ store.project($0)?.profileID == profileID }) else {
+                    return "A channel's projects must all be in one profile."
+                }
+                ChannelHub.shared.create(name: name, profileID: profileID, projectIDs: valid, agentsCanMessage: agentsCanMessage)
             }
             pushChannels()
             return nil
         case .channelDelete(let channelID):
             ChannelHub.shared.delete(channelID)
             return nil
+        case .channelSetGroup(let channelID, let groupID):
+            ChannelHub.shared.setGroup(channelID, groupID)
+            return nil
+        case .groupSave(let groupID, let profileID, let name):
+            guard store.profile(profileID) != nil else { return "That profile was removed." }
+            return ChannelHub.shared.saveGroup(groupID, name: name, profileID: profileID) == nil ? "The name is empty." : nil
+        case .groupDelete(let groupID):
+            ChannelHub.shared.deleteGroup(groupID)
+            return nil
+        case .taskStart(let projectID, let prompt, let worktree, let access, let model):
+            guard let project = store.project(projectID) else { return "That project was removed." }
+            let options = DuetTasks.StartOptions(worktree: worktree, model: model, access: DuetAccess.Access(access))
+            if case .failure(let error) = DuetTasks.shared.start(project: project, prompt: prompt, options: options, source: .phone) {
+                return error.message
+            }
+            return nil
+        case .taskContinue(let taskID, let prompt):
+            return DuetTasks.shared.continueTask(taskID, prompt: prompt)
+        case .taskStop(let taskID):
+            guard DuetTasks.shared.task(taskID) != nil else { return "No such task." }
+            DuetTasks.shared.stop(taskID, note: "Stopped from the iPhone.")
+            return nil
+        case .taskClearFinished(let profileID):
+            DuetTasks.shared.clearFinished(profileID: profileID)
+            return nil
+        case .scheduleSave(let spec):
+            return Scheduler.shared.save(spec)
+        case .scheduleDelete(let id):
+            Scheduler.shared.delete(id)
+            return nil
+        case .scheduleSetEnabled(let id, let enabled):
+            Scheduler.shared.setEnabled(id, enabled)
+            return nil
+        case .scheduleRunNow(let id):
+            return Scheduler.shared.runNow(id)
         }
     }
 
@@ -655,7 +694,22 @@ final class RemoteServer {
         }
         return RemoteSnapshot(macName: Host.current().localizedName ?? "Mac", profiles: profiles,
                               projects: projects, agents: agents, addresses: currentAddresses(),
-                              defaultAgentView: AgentViewSettings.phone, channels: ChannelHub.shared.remoteChannels())
+                              defaultAgentView: AgentViewSettings.phone, channels: ChannelHub.shared.remoteChannels(),
+                              channelGroups: ChannelHub.shared.remoteGroups(),
+                              tasks: Self.remoteTasks(store), schedules: Scheduler.shared.remoteSchedules)
+    }
+
+    /// The 60 newest tasks, for `RemoteSnapshot.tasks`.
+    private static func remoteTasks(_ store: AppStore) -> [RemoteTask] {
+        DuetTasks.shared.tasks.prefix(60).compactMap { t in
+            guard let project = store.project(t.projectID) else { return nil }
+            return RemoteTask(
+                id: t.id, profileID: t.profileID, projectID: t.projectID, project: project.name, title: t.title,
+                state: RemoteTask.State(rawValue: t.state.rawValue) ?? .working, source: t.origin.rawValue,
+                schedule: t.scheduleID.flatMap { Scheduler.shared.schedule($0)?.name }, branch: t.branch,
+                access: t.access?.shared, startedAt: t.startedAt, updatedAt: t.updatedAt, note: t.note,
+                agentID: DuetTasks.shared.terminal(for: t)?.id, summary: t.summary)
+        }
     }
 
     /// The working agent's last output line, minus the echo of a prompt it was just sent ("> …").

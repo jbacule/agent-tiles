@@ -45,6 +45,7 @@ struct SidebarView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     PinnedSection()
                     ProjectsSection(onAddFolder: { sheet = .addFolder })
+                    TasksSection()
                     ChannelsSection()
                     SchedulesSection()
                 }

@@ -1,6 +1,7 @@
 import Foundation
 
-// Channels: a named group of projects (from any profile) you talk to together, on the Mac and the phone.
+// Channels: a named group of one profile's projects you talk to together, on the Mac and the phone, filed into
+// groups in the sidebar.
 // Each project in a channel has its own Claude session for it. A message goes to every project, or to the ones
 // picked or @mentioned, and each agent's final reply of a turn is posted back to the channel.
 // The Mac keeps channels in `<support folder>/channels.json` (`ChannelHub`).
@@ -41,9 +42,12 @@ struct RemoteChannel: Codable, Equatable, Identifiable, Sendable {
     var lastMessage: String?
     /// Whether agents' @mentions are passed between them here (nil from older Macs: on).
     var agentsCanMessage: Bool?
-    /// Whether the projects are in more than one profile (so their replies cross Claude accounts).
+    /// Whether the projects are in more than one profile (Macs from before channels belonged to one profile).
     var crossProfile: Bool?
     var lastDate: Date?
+    /// The profile it belongs to, and its group there (`RemoteChannelGroup`). Nil from older Macs.
+    var profileID: UUID?
+    var groupID: UUID?
 
     struct Member: Codable, Equatable, Sendable, Identifiable {
         var projectID: UUID

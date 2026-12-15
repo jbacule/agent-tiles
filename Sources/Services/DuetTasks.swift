@@ -1,14 +1,20 @@
 import Foundation
 import Observation
 
-/// A task Claude Duet started (`start_task`): a Claude session in a project, usually in its own worktree, with the
-/// remote guard rails. Its id is what Duet holds on to; it maps to the terminal, the Claude session, the branch and
+/// A task: a Claude session started in the background in a project, usually in its own worktree, from the Mac, the
+/// phone, a schedule or Claude Duet (`start_task`). Its id maps to the terminal, the Claude session, the branch and
 /// the folder, and survives restarts (`<support>/duet/tasks.json`).
 struct DuetTask: Codable, Identifiable, Hashable {
     enum State: String, Codable {
         case queued, working, needs_you, done, stopped, failed
 
         var isFinal: Bool { self == .stopped || self == .failed }
+        var isActive: Bool { self == .queued || self == .working || self == .needs_you }
+    }
+
+    /// Where a task was started.
+    enum Source: String, Codable {
+        case mac, phone, duet, schedule
     }
 
     var id: String
@@ -35,6 +41,19 @@ struct DuetTask: Codable, Identifiable, Hashable {
     var promptedAt: Date?
     /// Why the task stopped or failed.
     var note: String?
+    /// Nil for tasks saved before sources existed: those came from Claude Duet.
+    var source: Source?
+    /// The schedule that started it, for `source == .schedule`.
+    var scheduleID: UUID?
+    /// The access level it runs at. Nil: the workspace's Claude Duet level (older Duet tasks).
+    var access: DuetAccess.Access?
+    /// The whole first prompt, for the task's page on the Mac and phone. Never sent to Claude Duet.
+    var prompt: String?
+    var model: String?
+    /// The `<duet-summary>` of its last finished turn (else the end of the reply), for the Mac and the phone only.
+    var summary: String?
+
+    var origin: Source { source ?? .duet }
 }
 
 /// The Claude Duet task list, and what follows from it: task states from the terminals, the guard rails a task's
@@ -45,9 +64,11 @@ final class DuetTasks {
     static let shared = DuetTasks()
 
     private(set) var tasks: [DuetTask] = []
-    @ObservationIgnored private weak var store: AppStore?
+    @ObservationIgnored private(set) weak var store: AppStore?
     @ObservationIgnored private var activity: NSObjectProtocol?
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var summaryReads: Set<String> = []
+    @ObservationIgnored private var summaryTried: Set<String> = []
 
     nonisolated static var directory: URL { AppPaths.supportDirectory.appendingPathComponent("duet", isDirectory: true) }
     private var url: URL { Self.directory.appendingPathComponent("tasks.json") }
@@ -115,6 +136,14 @@ final class DuetTasks {
         updateActivity()
     }
 
+    func removeAll(where shouldRemove: (DuetTask) -> Bool) {
+        let before = tasks.count
+        tasks.removeAll(where: shouldRemove)
+        guard tasks.count != before else { return }
+        save()
+        updateActivity()
+    }
+
     private func terminalChanged(_ t: TerminalSession) {
         guard let i = taskIndex(forTerminal: t) else { return }
         sync(tasks[i].id)
@@ -161,16 +190,35 @@ final class DuetTasks {
                 }
             }
         }
-        return self.task(id)
+        let now = self.task(id)
+        // Keep the summary of each finished turn, for the task lists on the Mac and the phone.
+        if now?.state == .done, task.state != .done || (now?.summary == nil && !summaryTried.contains(id)) {
+            summaryTried.insert(id)
+            refreshSummary(id)
+        }
+        return now
+    }
+
+    /// Reads the task's last reply and keeps its `<duet-summary>` (off the main actor).
+    func refreshSummary(_ id: String) {
+        guard let task = task(id), !summaryReads.contains(id) else { return }
+        summaryReads.insert(id)
+        Task { @MainActor in
+            let details = await self.details(task)
+            self.summaryReads.remove(id)
+            let summary = details.summary ?? details.reply.map { String($0.suffix(1200)) }
+            self.update(id) { $0.summary = summary ?? $0.summary }
+        }
     }
 
     // MARK: Guard rails
 
     /// The extras a remote task's terminal starts with: the workspace's access level (`--permission-mode`, and
     /// `--settings` that skip that mode's one-time warning), and optional model and effort.
-    func launchExtras(for profile: Profile, taskID: String, model: String? = nil, effort: String? = nil) -> LaunchExtras {
-        let level = profile.duetAccess.level
-        var args = ["--settings", writeSettings(for: profile.id, level: level).path]
+    func launchExtras(for profile: Profile, taskID: String, access: DuetAccess.Access? = nil, model: String? = nil,
+                      effort: String? = nil) -> LaunchExtras {
+        let level = access ?? task(taskID)?.access ?? profile.duetAccess.level
+        var args = ["--settings", writeSettings(level: level).path]
         if let mode = level.permissionMode { args += ["--permission-mode", mode] }
         if let model, !model.isEmpty { args += ["--model", model] }
         if let effort, !effort.isEmpty { args += ["--effort", effort] }
@@ -181,13 +229,15 @@ final class DuetTasks {
     private func restoredExtras(for terminal: TerminalSession) -> LaunchExtras? {
         guard let sid = terminal.claudeSessionID, let task = tasks.first(where: { $0.sessionID == sid }),
               let profile = store?.profile(task.profileID) else { return nil }
-        return launchExtras(for: profile, taskID: task.id)
+        return launchExtras(for: profile, taskID: task.id, access: task.access)
     }
 
-    private func writeSettings(for profileID: UUID, level: DuetAccess.Access) -> URL {
+    /// One settings file per access level (they don't depend on the profile), so tasks at different levels in one
+    /// profile don't overwrite each other's.
+    private func writeSettings(level: DuetAccess.Access) -> URL {
         let dir = Self.directory.appendingPathComponent("settings", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent(profileID.uuidString + ".json")
+        let url = dir.appendingPathComponent("access-" + level.rawValue + ".json")
         let settings = level.settings
         if let data = try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
            (try? Data(contentsOf: url)) != data {
@@ -203,7 +253,7 @@ final class DuetTasks {
         let busy = tasks.contains { $0.state == .working || $0.state == .queued }
         if busy, activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled],
-                                                             reason: "Agent Tiles remote task")
+                                                             reason: "Agent Tiles background task")
         } else if !busy, let a = activity {
             ProcessInfo.processInfo.endActivity(a)
             activity = nil

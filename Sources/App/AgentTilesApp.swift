@@ -21,6 +21,7 @@ struct AgentTilesApp: App {
         PromptQueue.install(on: store)          // Sources/Services (chat messages held until a turn ends)
         ChannelHub.install(on: store)           // Sources/Channels (groups of projects messaged together)
         DuetTasks.install(on: store)            // Sources/Services (Claude Duet tasks, guard rails, keep-awake)
+        Scheduler.install(on: store)            // Sources/Services (schedules Agent Tiles runs as tasks)
         GatewayClient.install()                 // Sources/Services (outbound link to the Claude Duet gateway)
         _store = State(initialValue: store)
     }
@@ -88,14 +89,35 @@ final class WindowContext {
     /// is nil and `showingNewChannel` is true.
     var newChannelOpen = false
     var showingNewChannel = false
+    /// The group a new channel goes in (New Channel in Group).
+    var newChannelGroup: UUID?
 
-    /// The center shows a channel or the New Channel editor instead of the terminals.
-    var showsChannelCenter: Bool { activeChannel != nil || showingNewChannel }
+    /// A task or schedule page filling the center (one at a time, as its own tab after the channels).
+    enum CenterPage: Hashable {
+        case task(String)
+        case newTask(projectID: UUID?)
+        case schedule(UUID)
+        case newSchedule(projectID: UUID?)
+    }
+
+    var page: CenterPage?
+
+    /// The center shows a channel, the New Channel editor or a page instead of the terminals.
+    var showsChannelCenter: Bool { activeChannel != nil || showingNewChannel || page != nil }
+
+    func openPage(_ page: CenterPage) {
+        activeChannel = nil
+        showingNewChannel = false
+        self.page = page
+    }
+
+    func closePage() { page = nil }
 
     /// Shows a channel in the center, adding its tab if it isn't open.
     func openChannel(_ id: UUID) {
         if !channelTabs.contains(id) { channelTabs.append(id) }
         showingNewChannel = false
+        page = nil
         activeChannel = id
     }
 
@@ -108,6 +130,7 @@ final class WindowContext {
     func startNewChannel() {
         newChannelOpen = true
         activeChannel = nil
+        page = nil
         showingNewChannel = true
     }
 
@@ -120,6 +143,7 @@ final class WindowContext {
     func showTerminals() {
         activeChannel = nil
         showingNewChannel = false
+        page = nil
     }
 
     init(profileID: UUID) {

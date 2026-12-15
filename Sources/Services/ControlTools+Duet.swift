@@ -208,18 +208,8 @@ enum DuetTools {
     private static func describe(_ task: DuetTask, _ profile: Profile, _ store: AppStore, _ audit: DuetAudit.Entry) async -> Reply {
         var audit = audit
         let access = profile.duetAccess
-        let account = store.claudeDirectory(forProfile: profile.id)
-        let lastReply = DuetTasks.shared.terminal(for: task)?.lastReply
-        let sessionID = task.sessionID
-        async let reply: String? = Task.detached(priority: .userInitiated) {
-            guard let sessionID, let url = SessionRename.transcript(sessionID: sessionID, accountDirectory: account) else { return nil }
-            return ChannelReply.finishedTurns(url, after: nil).last?.text
-        }.value
-        async let git = gitDetails(task)
-
-        let transcriptReply = await reply
-        let details = await git
-        let text = transcriptReply ?? (lastReply?.isEmpty == false ? lastReply : nil)
+        let details = await DuetTasks.shared.details(task)
+        let text = details.reply
         var json: [String: Any] = [
             "task_id": task.id, "workspace": profile.name, "project": store.project(task.projectID)?.name ?? "",
             "state": task.state.rawValue, "started_at": iso(task.startedAt), "updated_at": iso(task.updatedAt),
@@ -273,31 +263,6 @@ enum DuetTools {
         return Reply(text: lead, json: json, audit: audit)
     }
 
-    private struct GitDetails {
-        var branch: String?
-        var stat: WorktreeDiffStat?
-        var commits: [String] = []
-    }
-
-    private static func gitDetails(_ task: DuetTask) async -> GitDetails {
-        let folder = task.folder
-        guard FileManager.default.fileExists(atPath: folder) else { return GitDetails() }
-        var details = GitDetails()
-        if case .success(let b) = await GitWorktree.git(["-C", folder, "rev-parse", "--abbrev-ref", "HEAD"]) {
-            let name = b.trimmingCharacters(in: .whitespacesAndNewlines)
-            details.branch = name == "HEAD" || name.isEmpty ? nil : name
-        }
-        guard let base = task.baseCommit else { return details }
-        if case .success(let numstat) = await GitWorktree.git(["-C", folder, "diff", "--numstat", base]),
-           case .success(let untracked) = await GitWorktree.git(["-C", folder, "ls-files", "--others", "--exclude-standard"]) {
-            details.stat = WorktreeDiffStat.parse(numstat: numstat, untracked: untracked, base: String(base.prefix(8)))
-        }
-        if case .success(let log) = await GitWorktree.git(["-C", folder, "log", "--format=%s", "-n", "20", "\(base)..HEAD"]) {
-            details.commits = log.split(separator: "\n").map(String.init)
-        }
-        return details
-    }
-
     /// `permission: <summary>` or `question`, or nil. Redacted; the summary is left out in status-only mode.
     private static func needs(_ task: DuetTask, _ store: AppStore, _ access: DuetAccess) -> (text: String?, count: Int) {
         guard task.state == .needs_you, let t = DuetTasks.shared.terminal(for: task), let p = t.pendingPermission else {
@@ -324,171 +289,27 @@ enum DuetTools {
         guard profile.duetAccess.enabled else {
             return .error("workspace_disabled", "\(profile.name) isn't open to remote tasks.", audit)
         }
-        guard let prompt = (args["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty else {
-            return .error("invalid_arguments", "prompt is empty.", audit)
-        }
-        let worktree = args["worktree"] as? Bool ?? true
-        let ticket = (args["ticket"] as? String)?.trimmingCharacters(in: .whitespaces).nilIfEmpty
-        var branch = (args["branch"] as? String)?.trimmingCharacters(in: .whitespaces).nilIfEmpty
-        if branch != nil && !worktree {
-            return .error("invalid_arguments", "branch needs worktree=true: remote tasks never switch the project folder's own branch.", audit)
-        }
-        if let b = branch, !isSafeBranch(b) {
-            return .error("invalid_arguments", "\(b) isn't a usable branch name.", audit)
-        }
-        let model = (args["model"] as? String)?.trimmingCharacters(in: .whitespaces).nilIfEmpty
-        if let model, !model.allSatisfy({ $0.isLetter || $0.isNumber || "-._[]".contains($0) }) {
-            return .error("invalid_arguments", "model must be a model alias or id, such as sonnet.", audit)
-        }
-        let effort = args["effort"] as? String
-        if let effort, !["low", "medium", "high", "xhigh", "max"].contains(effort) {
-            return .error("invalid_arguments", "effort must be low, medium, high, xhigh or max.", audit)
-        }
-
-        let id = "t_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(10).lowercased()
-        let slug = slugify(ticket, prompt)
-        if worktree, branch == nil { branch = "duet/" + slug }
-        let title = String(prompt.split(separator: "\n", omittingEmptySubsequences: true).first ?? "").prefix(100)
-        let task = DuetTask(id: id, profileID: profile.id, projectID: project.id, title: String(title), ticket: ticket,
-                            branch: branch, folder: project.path, inWorktree: worktree, state: .queued,
-                            startedAt: .now, updatedAt: .now)
-        DuetTasks.shared.add(task)
-        audit.taskID = id
-
-        // Worktree and launch happen after the reply, so Duet gets the id at once.
-        Task { @MainActor in
-            await prepareAndLaunch(id, project: project, profile: profile, prompt: prompt, worktree: worktree,
-                                   branch: branch, ticket: ticket, slug: slug, model: model, effort: effort, store: store)
-        }
-        return Reply(text: "Started task \(id) in \(project.name) (\(profile.name)). Poll with wait_for_task.",
-                     json: ["task_id": id, "state": "queued", "branch": branch ?? NSNull()], audit: audit)
-    }
-
-    private static func prepareAndLaunch(_ id: String, project: Project, profile: Profile, prompt: String, worktree: Bool,
-                                         branch: String?, ticket: String?, slug: String, model: String?, effort: String?,
-                                         store: AppStore) async {
-        var folder = project.path
-        if worktree, let branch {
-            switch await makeWorktree(project: project, branch: branch, ticket: ticket, slug: slug) {
-            case .success(let path): folder = path
-            case .failure(let message):
-                DuetTasks.shared.update(id) { $0.state = .failed; $0.note = message }
-                return
-            }
-        }
-        let base = try? await GitWorktree.git(["-C", folder, "rev-parse", "HEAD"]).get()
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let current = store.profile(profile.id), current.duetAccess.enabled else {
-            DuetTasks.shared.update(id) { $0.state = .failed; $0.note = "The workspace was closed to remote tasks." }
-            return
-        }
-        let extras = DuetTasks.shared.launchExtras(for: current, taskID: id, model: model, effort: effort)
-        guard let terminalID = store.newClaude(in: project.id, prompt: prompt + DuetTasks.summaryInstruction, mode: nil,
-                                               workingDirectory: folder, extraArgs: extras.arguments,
-                                               extraEnv: extras.environment) else {
-            DuetTasks.shared.update(id) { $0.state = .failed; $0.note = "Couldn't start Claude." }
-            return
-        }
-        store.terminals[terminalID]?.title = String(prompt.prefix(80))
-        DuetTasks.shared.update(id) { task in
-            task.terminalID = terminalID
-            task.folder = folder
-            task.baseCommit = base?.nilIfEmpty
-            task.state = .working
-            task.promptedAt = .now
+        let options = DuetTasks.StartOptions(
+            worktree: args["worktree"] as? Bool ?? true, branch: args["branch"] as? String, ticket: args["ticket"] as? String,
+            model: args["model"] as? String, effort: args["effort"] as? String, access: nil)
+        switch DuetTasks.shared.start(project: project, prompt: args["prompt"] as? String ?? "", options: options, source: .duet) {
+        case .failure(let error):
+            return .error("invalid_arguments", error.message, audit)
+        case .success(let task):
+            audit.taskID = task.id
+            return Reply(text: "Started task \(task.id) in \(project.name) (\(profile.name)). Poll with wait_for_task.",
+                         json: ["task_id": task.id, "state": "queued", "branch": task.branch ?? NSNull()], audit: audit)
         }
     }
-
-    private enum Outcome { case success(String), failure(String) }
-
-    /// Creates the task's worktree: with the project's own command when it has one, else with git under
-    /// `.claude/worktrees/<slug>` (where Agent Tiles lists Claude's own worktrees).
-    private static func makeWorktree(project: Project, branch: String, ticket: String?, slug: String) async -> Outcome {
-        if let command = project.worktreeCommand?.trimmingCharacters(in: .whitespacesAndNewlines), !command.isEmpty {
-            let result = await runShell(command, in: project.path, env: [
-                "AGENT_TILES_BRANCH": branch, "AGENT_TILES_TICKET": ticket ?? "", "AGENT_TILES_SLUG": slug,
-            ])
-            switch result {
-            case .failure(let message): return .failure("The project's worktree command failed: \(message)")
-            case .success(let out):
-                let last = out.split(separator: "\n").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-                let path = last.hasPrefix("/") ? last : (project.path as NSString).appendingPathComponent(last)
-                var isDir: ObjCBool = false
-                guard !last.isEmpty, FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
-                    return .failure("The project's worktree command didn't print a folder path as its last line.")
-                }
-                return .success(path)
-            }
-        }
-        let path = (project.worktreesPath as NSString).appendingPathComponent(slug.replacingOccurrences(of: "/", with: "-"))
-        switch await GitWorktree.git(["-C", project.path, "worktree", "add", "-b", branch, path, "HEAD"]) {
-        case .success: return .success(path)
-        case .failure(let f): return .failure("git worktree add failed: \(f.message)")
-        }
-    }
-
-    private static func runShell(_ command: String, in folder: String, env: [String: String]) async -> Result<String, ShellFailure> {
-        await Task.detached(priority: .userInitiated) {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            process.arguments = ["-lc", command]
-            process.currentDirectoryURL = URL(fileURLWithPath: folder)
-            var environment = ProcessInfo.processInfo.environment
-            for key in environment.keys where key.hasPrefix("CLAUDE") { environment[key] = nil }
-            environment.merge(env) { $1 }
-            process.environment = environment
-            let out = Pipe(), err = Pipe()
-            process.standardOutput = out
-            process.standardError = err
-            do { try process.run() } catch { return .failure(ShellFailure(message: error.localizedDescription)) }
-            // A hung script mustn't hold the task forever.
-            let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 180, execute: timeout)
-            let outData = out.fileHandleForReading.readDataToEndOfFile()
-            let errData = err.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            timeout.cancel()
-            guard process.terminationStatus == 0 else {
-                let text = String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                return .failure(ShellFailure(message: String((text.isEmpty ? "exit status \(process.terminationStatus)" : text).suffix(300))))
-            }
-            return .success(String(decoding: outData, as: UTF8.self))
-        }.value
-    }
-
-    private struct ShellFailure: Error { let message: String }
 
     private static func continueTask(_ args: [String: Any], _ store: AppStore, _ audit: DuetAudit.Entry) -> Reply {
         switch lookup(args, store, audit) {
         case .failure(let f): return f.reply
-        case .success(let (task, profile, audit)):
-            guard let prompt = (args["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty else {
-                return .error("invalid_arguments", "prompt is empty.", audit)
-            }
-            guard task.state == .done || task.state == .stopped else {
-                return .error("task_busy", "The task is \(task.state.rawValue); follow-ups go to a done or stopped task.", audit)
-            }
-            let text = (prompt + DuetTasks.summaryInstruction).replacingOccurrences(of: "\r", with: "")
-            if let t = DuetTasks.shared.terminal(for: task) {
-                guard t.state == .idle || t.state == .done else {
-                    return .error("task_busy", "The agent is \(t.state.duetName).", audit)
-                }
-                store.backend?.send(text, to: t.id)
-                let tid = t.id
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { store.backend?.send("\r", to: tid) }
-            } else if let sid = task.sessionID {
-                // The terminal is gone: resume the session; it gets the task's guard rails from `DuetTasks`.
-                guard profile.duetAccess.enabled, store.resumeClaude(sid, in: task.projectID, prompt: text) != nil else {
-                    return .error("not_found", "Couldn't resume the task's session.", audit)
-                }
-            } else {
-                return .error("not_found", "The task never got a Claude session to continue.", audit)
-            }
-            DuetTasks.shared.update(task.id) { t in
-                t.state = .working
-                t.hasRun = false
-                t.promptedAt = .now
-                t.note = nil
+        case .success(let (task, _, audit)):
+            if let error = DuetTasks.shared.continueTask(task.id, prompt: args["prompt"] as? String ?? "") {
+                let code = error.hasPrefix("The task is") || error.hasPrefix("The agent is") ? "task_busy"
+                    : error.hasPrefix("The prompt") ? "invalid_arguments" : "not_found"
+                return .error(code, error, audit)
             }
             return Reply(text: "Sent the follow-up to \(task.id).", json: ["task_id": task.id, "state": "working"], audit: audit)
         }
@@ -525,11 +346,7 @@ enum DuetTools {
         switch lookup(args, store, audit) {
         case .failure(let f): return f.reply
         case .success(let (task, _, audit)):
-            if let t = DuetTasks.shared.terminal(for: task), t.state == .working || t.state == .needsYou {
-                // Esc interrupts Claude Code's turn (and dismisses a prompt); the session stays open.
-                store.backend?.send("\u{1b}", to: t.id)
-            }
-            DuetTasks.shared.update(task.id) { $0.state = .stopped; $0.note = "Stopped from Claude Duet." }
+            DuetTasks.shared.stop(task.id, note: "Stopped from Claude Duet.")
             return Reply(text: "Stopped \(task.id). Its worktree and branch are kept.",
                          json: ["task_id": task.id, "state": "stopped", "branch": task.branch ?? NSNull()], audit: audit)
         }
@@ -595,6 +412,6 @@ extension AgentState {
     }
 }
 
-private extension String {
+extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }

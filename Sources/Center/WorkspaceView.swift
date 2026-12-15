@@ -11,7 +11,10 @@ struct WorkspaceView: View {
 
         VStack(spacing: 0) {
             TabBarView(profileID: profileID, workspace: ws)
-            if let channelID = context.activeChannel, ChannelHub.shared.channel(channelID) != nil {
+            if let page = context.page {
+                CenterPageView(page: page)
+                    .id(page)
+            } else if let channelID = context.activeChannel, ChannelHub.shared.channel(channelID) != nil {
                 ChannelCenterView(channelID: channelID)
                     .id(channelID)
             } else if context.showingNewChannel {

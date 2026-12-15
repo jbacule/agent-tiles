@@ -51,7 +51,9 @@ struct AppCommands: Commands {
             item(.previousTab, enabled: tabCount > 1) { if let p = context?.profileID { store.selectTab(offset: -1, in: p) } }
             item(.closeTab, enabled: activeTabID != nil || context?.showsChannelCenter == true) {
                 // A channel (or New Channel) showing in the center closes its own tab, not the terminal tab behind it.
-                if let channel = context?.activeChannel {
+                if context?.page != nil {
+                    context?.closePage()
+                } else if let channel = context?.activeChannel {
                     context?.closeChannel(channel)
                 } else if context?.showingNewChannel == true {
                     context?.closeNewChannel()

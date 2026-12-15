@@ -42,6 +42,59 @@ struct RemoteSnapshot: Codable, Equatable, Sendable {
     var defaultAgentView: AgentViewMode?
     /// Channels (`Shared/ChannelProtocol.swift`). Nil from older Macs.
     var channels: [RemoteChannel]?
+    /// Channel groups, per profile. Nil from older Macs.
+    var channelGroups: [RemoteChannelGroup]?
+    /// Background tasks, newest first. Nil from older Macs.
+    var tasks: [RemoteTask]?
+    /// Schedules Agent Tiles runs (`Shared/ScheduleModel.swift`). Nil from older Macs.
+    var schedules: [ScheduleSpec]?
+}
+
+/// A background task (a Claude session started from the Mac, the phone, a schedule or Claude Duet).
+struct RemoteTask: Codable, Equatable, Identifiable, Sendable {
+    enum State: String, Codable, Sendable {
+        case queued, working, needs_you, done, stopped, failed
+
+        var title: String {
+            switch self {
+            case .queued: "Queued"
+            case .working: "Working"
+            case .needs_you: "Needs You"
+            case .done: "Done"
+            case .stopped: "Stopped"
+            case .failed: "Failed"
+            }
+        }
+
+        var isActive: Bool { self == .queued || self == .working || self == .needs_you }
+    }
+
+    var id: String
+    var profileID: UUID
+    var projectID: UUID
+    var project: String
+    var title: String
+    var state: State
+    /// "mac", "phone", "duet" or "schedule".
+    var source: String
+    var schedule: String?
+    var branch: String?
+    var access: TaskAccess?
+    var startedAt: Date
+    var updatedAt: Date
+    /// Why it stopped or failed.
+    var note: String?
+    /// The terminal it runs in, while open (`RemoteSnapshot.agents`), for opening it and answering prompts.
+    var agentID: UUID?
+    /// The `<duet-summary>` block of its last reply, when done.
+    var summary: String?
+}
+
+/// A sidebar folder of channels in one profile.
+struct RemoteChannelGroup: Codable, Equatable, Identifiable, Sendable {
+    var id: UUID
+    var profileID: UUID
+    var name: String
 }
 
 /// How an agent is shown: its terminal, or its conversation as a chat.
@@ -257,6 +310,24 @@ enum RemoteAction: Codable, Sendable {
     case channelSave(channelID: UUID?, name: String, projectIDs: [UUID], agentsCanMessage: Bool?)
     /// Deletes a channel. Its sessions keep running on the Mac.
     case channelDelete(channelID: UUID)
+    /// Files a channel under a group, or takes it out of its group (nil).
+    case channelSetGroup(channelID: UUID, groupID: UUID?)
+    /// Creates a group in a profile (nil id) or renames one.
+    case groupSave(groupID: UUID?, profileID: UUID, name: String)
+    /// Deletes a group; its channels stay, ungrouped.
+    case groupDelete(groupID: UUID)
+    /// Starts a background task in a project. Its id comes back in the next snapshot.
+    case taskStart(projectID: UUID, prompt: String, worktree: Bool, access: TaskAccess, model: String?)
+    /// A follow-up to a done or stopped task.
+    case taskContinue(taskID: String, prompt: String)
+    case taskStop(taskID: String)
+    /// Forgets the profile's finished tasks (their worktrees and branches stay).
+    case taskClearFinished(profileID: UUID)
+    /// Creates or replaces a schedule.
+    case scheduleSave(ScheduleSpec)
+    case scheduleDelete(scheduleID: UUID)
+    case scheduleSetEnabled(scheduleID: UUID, enabled: Bool)
+    case scheduleRunNow(scheduleID: UUID)
 }
 
 struct RemoteFile: Codable, Sendable {

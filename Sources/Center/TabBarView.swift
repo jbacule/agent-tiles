@@ -27,11 +27,16 @@ struct TabBarView: View {
                         TabItemView(tab: tab, isActive: !context.showsChannelCenter && tab.id == workspace.activeTabID,
                                     profileID: profileID)
                     }
-                    ForEach(context.channelTabs.compactMap(ChannelHub.shared.channel)) { channel in
+                    // Channels belong to a profile: another profile's open channel tabs show in its own window.
+                    ForEach(context.channelTabs.compactMap(ChannelHub.shared.channel)
+                        .filter { $0.profileID == nil || $0.profileID == profileID }) { channel in
                         ChannelTabItemView(channel: channel, isActive: context.activeChannel == channel.id)
                     }
                     if context.newChannelOpen {
                         NewChannelTabItemView(isActive: context.activeChannel == nil && context.showingNewChannel)
+                    }
+                    if let page = context.page {
+                        PageTabItemView(page: page)
                     }
                     Button { store.newShell(inProfile: profileID, mode: .newTab) } label: {
                         Image(systemName: "plus").font(.system(size: 13))
@@ -262,7 +267,7 @@ private struct TabItemView: View {
 
 /// Its one subview at its natural width, capped at `maxWidth` (and at the space offered), never wider. A plain
 /// `.frame(maxWidth:)` grows to the cap whenever there's room.
-private struct CappedWidthLayout: Layout {
+struct CappedWidthLayout: Layout {
     let maxWidth: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

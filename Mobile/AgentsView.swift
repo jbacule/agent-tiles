@@ -71,7 +71,7 @@ struct AgentsView: View {
                     .font(.system(size: 34, weight: .light)).foregroundStyle(Theme.faint)
                 Text("Select an Agent")
                     .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.muted)
-                Text("Pick an agent or a channel from the list to see it here.")
+                Text("Pick an agent, task, schedule or channel from the list to see it here.")
                     .font(.system(size: 14)).foregroundStyle(Theme.faint)
                     .multilineTextAlignment(.center)
             }
@@ -98,9 +98,11 @@ struct AgentsView: View {
                         // Agents that need you stay on top; channels come before the rest so a long list of
                         // waiting agents doesn't bury them.
                         agentSections(snapshot, states: [.needsYou], showEmpty: false)
-                        if let channels = snapshot.channels { channelsSection(channels) }
+                        if snapshot.tasks != nil { tasksSection(snapshot) }
+                        if snapshot.channels != nil { channelsSection(MobileChannels.visible(snapshot, profileFilter)) }
                         agentSections(snapshot, states: [.working, .done], showEmpty: true)
                         idleSection(snapshot)
+                        if snapshot.schedules != nil { schedulesSection(snapshot) }
                     } else {
                         waiting
                     }
@@ -310,8 +312,7 @@ struct AgentsView: View {
 
     // MARK: Channels
 
-    /// The most recently active channels (they span profiles, so the profile chips don't filter them).
-    /// A card opens the channel.
+    /// The most recently active channels in the picked profile. A card opens the channel.
     @ViewBuilder private func channelsSection(_ channels: [RemoteChannel]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -323,12 +324,60 @@ struct AgentsView: View {
                 .disabled(channels.isEmpty && client.status != .connected)
             }
             if channels.isEmpty {
-                Text("Group projects from any profile and message them together.")
+                Text("Group a profile's projects and message them together.")
                     .font(.system(size: 14)).foregroundStyle(Theme.muted)
             }
             // The three most recently active; See All has the rest.
             ForEach(channels.sorted { ($0.lastDate ?? .distantPast) > ($1.lastDate ?? .distantPast) }.prefix(3)) { c in
                 Button { path = [.channel(c.id)] } label: { ChannelCard(channel: c) }
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: Tasks and schedules
+
+    /// Tasks that need you or are working, then the latest finished ones (three at most); See All has the rest.
+    @ViewBuilder private func tasksSection(_ snapshot: RemoteSnapshot) -> some View {
+        let tasks = MobileTasks.visible(snapshot, profileFilter)
+        let active = tasks.filter(\.state.isActive)
+        let shown = active.isEmpty ? Array(tasks.prefix(2)) : Array(active.prefix(4))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionLabel(title: "Tasks", count: active.isEmpty ? nil : active.count)
+                Button(tasks.isEmpty ? "New Task" : "See All") { path = [tasks.isEmpty ? .newTask : .tasks] }
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
+                    .disabled(tasks.isEmpty && client.status != .connected)
+            }
+            if tasks.isEmpty {
+                Text("Run a prompt in the background on your Mac, in its own worktree.")
+                    .font(.system(size: 14)).foregroundStyle(Theme.muted)
+            }
+            ForEach(shown) { task in
+                Button { path = [.tasks, .task(task.id)] } label: { TaskCard(task: task) }
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// The next schedules to run (three at most); See All has the rest.
+    @ViewBuilder private func schedulesSection(_ snapshot: RemoteSnapshot) -> some View {
+        let schedules = MobileSchedules.visible(snapshot, profileFilter)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionLabel(title: "Schedules", count: schedules.isEmpty ? nil : schedules.count)
+                Button(schedules.isEmpty ? "New Schedule" : "See All") {
+                    path = [schedules.isEmpty ? .newSchedule : .schedules]
+                }
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
+                .disabled(schedules.isEmpty && client.status != .connected)
+            }
+            if schedules.isEmpty {
+                Text("Have your Mac start a prompt as a task every morning, or on any schedule.")
+                    .font(.system(size: 14)).foregroundStyle(Theme.muted)
+            }
+            ForEach(schedules.filter(\.enabled).prefix(3)) { spec in
+                Button { path = [.schedules, .schedule(spec.id)] } label: { ScheduleCard(spec: spec) }
                     .buttonStyle(.plain)
             }
         }

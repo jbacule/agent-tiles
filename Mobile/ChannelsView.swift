@@ -7,6 +7,14 @@ enum ChannelRoute: Hashable {
     case channel(UUID)
     case new
     case edit(UUID)
+    case tasks
+    case task(String)
+    case newTask
+    case schedules
+    case schedule(UUID)
+    case newSchedule
+    /// An agent pushed from a task.
+    case agent(UUID)
 }
 
 /// What a pushed route shows. Every page hides the system bar and draws its own header with a back button.
@@ -25,6 +33,21 @@ struct ChannelRouteView: View {
                 ChannelEditorView(channelID: nil) { finish($0) }
             case .edit(let id):
                 ChannelEditorView(channelID: id) { finish($0) }
+            case .tasks:
+                TasksListView(path: $path)
+            case .task(let id):
+                TaskDetailView(taskID: id, path: $path)
+            case .newTask:
+                NewTaskView(path: $path)
+            case .schedules:
+                SchedulesListView(path: $path)
+            case .schedule(let id):
+                ScheduleEditorView(scheduleID: id, path: $path)
+            case .newSchedule:
+                ScheduleEditorView(scheduleID: nil, path: $path)
+            case .agent(let id):
+                AgentDetailView(agentID: id, embedded: true, onClose: { if !path.isEmpty { path.removeLast() } })
+                    .background(Theme.bg.ignoresSafeArea())
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -48,23 +71,31 @@ struct ChannelRouteView: View {
 struct ChannelListView: View {
     @Environment(RemoteClient.self) private var client
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("filter.profile") private var profileFilter = ""
     @Binding var path: [ChannelRoute]
+    /// The group being named: a new one (nil id) or a rename.
+    @State private var naming: GroupDraft?
+
+    struct GroupDraft: Identifiable {
+        var groupID: UUID?
+        var profileID: UUID
+        var name: String
+        var id: String { groupID?.uuidString ?? "new-\(profileID)" }
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                let channels = (client.snapshot?.channels ?? [])
-                    .sorted { ($0.lastDate ?? .distantPast) > ($1.lastDate ?? .distantPast) }
+                let channels = MobileChannels.visible(client.snapshot, profileFilter)
                 if client.snapshot?.channels == nil, client.snapshot != nil {
                     Text("Update Agent Tiles on your Mac to use channels.")
                         .font(.system(size: 15)).foregroundStyle(Theme.muted)
                         .padding(.top, 30)
-                } else if channels.isEmpty {
+                } else if channels.isEmpty, MobileChannels.groups(client.snapshot, profileFilter).isEmpty {
                     empty
                 }
-                ForEach(channels) { c in
-                    Button { path.append(.channel(c.id)) } label: { ChannelCard(channel: c) }
-                        .buttonStyle(.plain)
+                ForEach(MobileChannels.profiles(client.snapshot, profileFilter)) { profile in
+                    profileSection(profile, channels: channels.filter { $0.profileID == profile.id || $0.profileID == nil })
                 }
             }
             .readableWidth()
@@ -79,12 +110,83 @@ struct ChannelListView: View {
             CircleButton(symbol: "chevron.left", label: "Back") { dismiss() }
             Text("Channels").font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.fg)
             Spacer()
+            if client.snapshot?.channelGroups != nil {
+                CircleButton(symbol: "folder.badge.plus", label: "New Group") {
+                    let profile = UUID(uuidString: profileFilter) ?? client.snapshot?.profiles.first?.id
+                    if let profile { naming = GroupDraft(groupID: nil, profileID: profile, name: "") }
+                }
+                .disabled(client.status != .connected)
+            }
             CircleButton(symbol: "plus", label: "New Channel") { path.append(.new) }
                 .disabled(client.status != .connected || client.snapshot?.channels == nil)
         }
         .readableWidth()
         .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
         .background(Theme.bg)
+        .sheet(item: $naming) { draft in
+            GroupNameView(draft: draft) { naming = nil }
+                .presentationDetents([.height(260)])
+                .presentationBackground { Theme.panel }
+        }
+    }
+
+    /// One profile's groups (each with its channels), then its channels in no group.
+    @ViewBuilder private func profileSection(_ profile: RemoteProfile, channels: [RemoteChannel]) -> some View {
+        let groups = (client.snapshot?.channelGroups ?? []).filter { $0.profileID == profile.id }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let groupIDs = Set(groups.map(\.id))
+        let ungrouped = channels.filter { $0.groupID.map { !groupIDs.contains($0) } ?? true }
+        if !channels.isEmpty || !groups.isEmpty {
+            if MobileChannels.profiles(client.snapshot, profileFilter).count > 1 {
+                Text(profile.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.fg).padding(.top, 8)
+            }
+            ForEach(groups) { group in
+                let members = channels.filter { $0.groupID == group.id }
+                HStack(spacing: 6) {
+                    Image(systemName: "folder").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                    SectionLabel(title: group.name, count: members.count)
+                    Menu {
+                        Button("Rename Group", systemImage: "pencil") {
+                            naming = GroupDraft(groupID: group.id, profileID: profile.id, name: group.name)
+                        }
+                        Button("Delete Group", systemImage: "trash", role: .destructive) {
+                            Task { try? await client.perform(.groupDelete(groupID: group.id)) }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.muted).frame(width: 36, height: 30)
+                    }
+                    .disabled(client.status != .connected)
+                }
+                .padding(.top, 6)
+                if members.isEmpty {
+                    Text("No channels. Move one here with a long press.")
+                        .font(.system(size: 13)).foregroundStyle(Theme.faint)
+                }
+                ForEach(members) { card($0, groups: groups) }
+            }
+            if !ungrouped.isEmpty && !groups.isEmpty {
+                SectionLabel(title: "Other Channels", count: ungrouped.count).padding(.top, 6)
+            }
+            ForEach(ungrouped) { card($0, groups: groups) }
+        }
+    }
+
+    private func card(_ c: RemoteChannel, groups: [RemoteChannelGroup]) -> some View {
+        Button { path.append(.channel(c.id)) } label: { ChannelCard(channel: c) }
+            .buttonStyle(.plain)
+            .contextMenu {
+                ForEach(groups.filter { $0.id != c.groupID }) { g in
+                    Button("Move to \(g.name)", systemImage: "folder") {
+                        Task { try? await client.perform(.channelSetGroup(channelID: c.id, groupID: g.id)) }
+                    }
+                }
+                if c.groupID != nil {
+                    Button("Remove from Group", systemImage: "folder.badge.minus") {
+                        Task { try? await client.perform(.channelSetGroup(channelID: c.id, groupID: nil)) }
+                    }
+                }
+            }
     }
 
     private var empty: some View {
@@ -455,26 +557,25 @@ struct ChannelEditorView: View {
         case deleted(UUID)
     }
 
-    static let intro = "A channel groups projects from any profile. Each gets its own Claude session on your Mac. "
+    static let intro = "A channel groups projects in one profile. Each gets its own Claude session on your Mac. "
         + "Messages go to every project, or to the ones you pick, and each agent's reply comes back here."
     @State private var name = ""
     @State private var picked: [UUID] = []
     @State private var busy = false
     @State private var error: String?
     @State private var confirmDelete = false
-    /// Set once you flip the switch; until then the Mac's default applies (off when profiles are mixed).
+    /// Set once you flip the switch; until then the Mac's default applies (on).
     @State private var agentsCanMessage: Bool?
     @State private var original: Set<UUID> = []
-
-    private var crossProfile: Bool {
-        let profiles = client.snapshot?.projects.filter { picked.contains($0.id) }.map(\.profileID) ?? []
-        return Set(profiles).count > 1
-    }
+    @AppStorage("filter.profile") private var profileFilter = ""
+    /// The channel's profile: its own, the one picked on the agents screen, or the first.
+    @State private var profileID: UUID?
+    @State private var groupID: UUID?
 
     private var relayOn: Bool {
         if let agentsCanMessage { return agentsCanMessage }
-        if let channelID, Set(picked) == original, let saved = client.channel(channelID)?.agentsCanMessage { return saved }
-        return !crossProfile
+        if let channelID, let saved = client.channel(channelID)?.agentsCanMessage { return saved }
+        return true
     }
 
     var body: some View {
@@ -502,38 +603,51 @@ struct ChannelEditorView: View {
                         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line2))
                 }
                 if let snapshot {
-                    ForEach(snapshot.profiles) { profile in
-                        let projects = snapshot.projects.filter { $0.profileID == profile.id }
-                        if !projects.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                SectionLabel(title: snapshot.profiles.count > 1 ? profile.name : "Projects")
-                                VStack(spacing: 0) {
-                                    ForEach(projects) { p in row(p, last: p.id == projects.last?.id) }
+                    if channelID == nil, snapshot.profiles.count > 1 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SectionLabel(title: "Profile")
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(snapshot.profiles) { p in
+                                        pill(p.name, on: profileID == p.id) {
+                                            if profileID != p.id { profileID = p.id; picked = []; groupID = nil }
+                                        }
+                                    }
                                 }
-                                .background(RoundedRectangle(cornerRadius: 14).fill(Theme.pane))
-                                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
                             }
                         }
                     }
-                }
-                if crossProfile {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.attention)
-                        Text("These projects are in different profiles, so they use different Claude accounts. "
-                             + "Your messages, and agents' replies when they message each other, are shared across "
-                             + "those accounts. Keep client work in its own channel.")
-                            .font(.system(size: 14)).foregroundStyle(Theme.fg)
-                            .fixedSize(horizontal: false, vertical: true)
+                    let projects = snapshot.projects.filter { $0.profileID == profileID }
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionLabel(title: "Projects")
+                        if projects.isEmpty {
+                            Text("This profile has no projects yet.").font(.system(size: 14)).foregroundStyle(Theme.muted)
+                        } else {
+                            VStack(spacing: 0) {
+                                ForEach(projects) { p in row(p, last: p.id == projects.last?.id) }
+                            }
+                            .background(RoundedRectangle(cornerRadius: 14).fill(Theme.pane))
+                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
+                        }
                     }
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Theme.attention.opacity(0.14)))
+                    let groups = (snapshot.channelGroups ?? []).filter { $0.profileID == profileID }
+                    if !groups.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SectionLabel(title: "Group")
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    pill("No Group", on: groupID == nil) { groupID = nil }
+                                    ForEach(groups) { g in pill(g.name, on: groupID == g.id) { groupID = g.id } }
+                                }
+                            }
+                        }
+                    }
                 }
                 Toggle(isOn: Binding(get: { relayOn }, set: { agentsCanMessage = $0 })) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Agents Can Message Each Other").font(.system(size: 15.5, weight: .medium)).foregroundStyle(Theme.fg)
                         Text("A reply that @mentions another project here is passed to its agent, a few times per "
-                             + "message you send. Each one uses that account's usage."
-                             + (crossProfile ? " Off by default when profiles are mixed." : ""))
+                             + "message you send. Each one uses the profile's usage.")
                             .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -542,7 +656,7 @@ struct ChannelEditorView: View {
                 .padding(14)
                 .background(RoundedRectangle(cornerRadius: 14).fill(Theme.pane))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
-                Text("Each project gets its own Claude session for this channel on your Mac, on its profile's account.")
+                Text("Each project gets its own Claude session for this channel on your Mac, on the profile's account.")
                     .font(.system(size: 13)).foregroundStyle(Theme.faint)
                 if let error { Text(error).font(.system(size: 14)).foregroundStyle(Theme.error) }
                 Button(channelID == nil ? "Create Channel" : "Save Changes", action: save)
@@ -568,8 +682,25 @@ struct ChannelEditorView: View {
                 name = c.name
                 picked = c.members.map(\.projectID)
                 original = Set(picked)
+                groupID = c.groupID
+                profileID = c.profileID ?? c.members.first.flatMap { m in
+                    client.snapshot?.projects.first { $0.id == m.projectID }?.profileID
+                }
+            } else {
+                profileID = UUID(uuidString: profileFilter) ?? client.snapshot?.profiles.first?.id
             }
         }
+    }
+
+    private func pill(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 14, weight: .medium))
+                .foregroundStyle(on ? Theme.accentInk : Theme.fg)
+                .padding(.horizontal, 14).frame(height: 34)
+                .background(Capsule().fill(on ? Theme.accent : Theme.raise))
+                .overlay(Capsule().strokeBorder(on ? ThemeColor.clear : Theme.line2))
+        }
+        .buttonStyle(.plain)
     }
 
     private func row(_ p: RemoteProject, last: Bool) -> some View {
@@ -602,12 +733,21 @@ struct ChannelEditorView: View {
                 try await client.perform(.channelSave(channelID: channelID, name: name, projectIDs: picked,
                                                       agentsCanMessage: agentsCanMessage))
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                if channelID != nil { done(.saved); busy = false; return }
+                let hasGroups = client.snapshot?.channelGroups != nil
+                if let channelID {
+                    if hasGroups, client.channel(channelID)?.groupID != groupID {
+                        try await client.perform(.channelSetGroup(channelID: channelID, groupID: groupID))
+                    }
+                    done(.saved); busy = false; return
+                }
                 // The Mac doesn't answer with the new id: wait for the next snapshot to carry the channel.
                 var created: UUID?
                 for _ in 0..<20 where created == nil {
                     created = client.snapshot?.channels?.first { !before.contains($0.id) }?.id
                     if created == nil { try? await Task.sleep(for: .milliseconds(150)) }
+                }
+                if let created, let groupID, hasGroups {
+                    try? await client.perform(.channelSetGroup(channelID: created, groupID: groupID))
                 }
                 done(.created(created))
             } catch {
@@ -628,5 +768,68 @@ struct ChannelEditorView: View {
             }
             busy = false
         }
+    }
+}
+
+
+/// Filtering shared by the agents screen and the channel list. Channels belong to one profile, so the profile
+/// picked on the agents screen filters them.
+enum MobileChannels {
+    static func visible(_ snapshot: RemoteSnapshot?, _ profileFilter: String) -> [RemoteChannel] {
+        let filter = UUID(uuidString: profileFilter)
+        return (snapshot?.channels ?? []).filter { filter == nil || $0.profileID == nil || $0.profileID == filter }
+            .sorted { ($0.lastDate ?? .distantPast) > ($1.lastDate ?? .distantPast) }
+    }
+
+    static func groups(_ snapshot: RemoteSnapshot?, _ profileFilter: String) -> [RemoteChannelGroup] {
+        let filter = UUID(uuidString: profileFilter)
+        return (snapshot?.channelGroups ?? []).filter { filter == nil || $0.profileID == filter }
+    }
+
+    static func profiles(_ snapshot: RemoteSnapshot?, _ profileFilter: String) -> [RemoteProfile] {
+        let filter = UUID(uuidString: profileFilter)
+        return (snapshot?.profiles ?? []).filter { filter == nil || $0.id == filter }
+    }
+}
+
+/// Names a new channel group, or renames one.
+struct GroupNameView: View {
+    @Environment(RemoteClient.self) private var client
+    let draft: ChannelListView.GroupDraft
+    let done: () -> Void
+    @State private var name = ""
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(draft.groupID == nil ? "New Group" : "Rename Group")
+                .font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.fg)
+            TextField("e.g. Clients", text: $name)
+                .font(.system(size: 15.5)).foregroundStyle(Theme.fg).tint(Theme.accent)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.raise))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line2))
+            if let error { Text(error).font(.system(size: 14)).foregroundStyle(Theme.error) }
+            HStack(spacing: 10) {
+                Button("Cancel", action: done).buttonStyle(TileButtonStyle())
+                Button(draft.groupID == nil ? "Create Group" : "Rename") {
+                    busy = true
+                    Task {
+                        do {
+                            try await client.perform(.groupSave(groupID: draft.groupID, profileID: draft.profileID, name: name))
+                            done()
+                        } catch {
+                            self.error = error.localizedDescription
+                        }
+                        busy = false
+                    }
+                }
+                .buttonStyle(TileButtonStyle(kind: .primary))
+                .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(20)
+        .onAppear { name = draft.name }
     }
 }

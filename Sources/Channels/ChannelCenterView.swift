@@ -270,8 +270,8 @@ struct NewChannelCenterView: View {
 /// Opening channels from outside a window (the menu bar): the window the user was last in shows it in its
 /// center (`WindowRoot`).
 enum ChannelNavigation {
-    static let intro = "A channel groups projects from any profile. Each project gets its own Claude session for the "
-        + "channel, on its profile's account. Messages go to every project, or to the ones you @mention, and each "
+    static let intro = "A channel groups projects in this profile. Each project gets its own Claude session for the "
+        + "channel, on the profile's account. Messages go to every project, or to the ones you @mention, and each "
         + "agent's reply comes back here and on your phone."
 
     /// Opens a channel, or the New Channel tab when `id` is nil.
@@ -433,6 +433,7 @@ private struct ChannelMessageRow: View {
 /// Name and projects of a new or existing channel.
 private struct ChannelEditor: View {
     @Environment(AppStore.self) private var store
+    @Environment(WindowContext.self) private var context
     let channel: Channel?
     /// A line under the title (New Channel explains what a channel is).
     var intro: String?
@@ -440,14 +441,15 @@ private struct ChannelEditor: View {
     let done: (UUID?) -> Void
     @State private var name = ""
     @State private var picked: [UUID] = []
-    /// Set once you flip the switch; until then it follows the default (off when profiles are mixed).
+    /// Set once you flip the switch; until then it follows the default (on).
     @State private var agentsCanMessage: Bool?
+    /// The group it's filed under ("" for none).
+    @State private var groupID = ""
 
-    private var crossProfile: Bool {
-        Set(picked.compactMap { store.project($0)?.profileID }).count > 1
-    }
+    /// Channels belong to one profile: the channel's own, or this window's for a new one.
+    private var profileID: UUID { channel?.profileID ?? context.profileID }
 
-    private var relayOn: Bool { agentsCanMessage ?? channel?.agentsCanMessage ?? !crossProfile }
+    private var relayOn: Bool { agentsCanMessage ?? channel?.agentsCanMessage ?? true }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -469,54 +471,39 @@ private struct ChannelEditor: View {
                     SheetField(label: "Name") {
                         SheetTextField(placeholder: "e.g. client-x", text: $name, onSubmit: save)
                     }
-                    SheetField(label: "Projects") {
-                        VStack(alignment: .leading, spacing: 10) {
-                            ForEach(store.profiles) { profile in
-                                let projects = store.projects(in: profile.id)
-                                if !projects.isEmpty {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        if store.profiles.count > 1 {
-                                            SectionLabel(title: profile.name).padding(.leading, 4).padding(.bottom, 2)
-                                        }
-                                        ForEach(projects) { p in
-                                            ProjectPickRow(project: p, on: picked.contains(p.id)) {
-                                                if let i = picked.firstIndex(of: p.id) { picked.remove(at: i) } else { picked.append(p.id) }
-                                            }
-                                        }
-                                    }
+                    SheetField(label: "Projects in \(store.profile(profileID)?.name ?? "This Profile")") {
+                        VStack(alignment: .leading, spacing: 2) {
+                            let projects = store.projects(in: profileID)
+                            ForEach(projects) { p in
+                                ProjectPickRow(project: p, on: picked.contains(p.id)) {
+                                    if let i = picked.firstIndex(of: p.id) { picked.remove(at: i) } else { picked.append(p.id) }
                                 }
                             }
-                            if store.projects.isEmpty {
-                                Text("Add a project folder in a profile first.")
+                            if projects.isEmpty {
+                                Text("Add a project folder to this profile first.")
                                     .font(.system(size: 12)).foregroundStyle(Theme.muted)
                             }
                         }
                     }
-                    if crossProfile {
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 12)).foregroundStyle(Theme.attention)
-                            Text("These projects are in different profiles, so they use different Claude accounts. "
-                                 + "Your messages, and agents' replies when they message each other, are shared "
-                                 + "across those accounts. Keep client work in its own channel.")
-                                .font(.system(size: 12)).foregroundStyle(Theme.fg)
-                                .fixedSize(horizontal: false, vertical: true)
+                    let groups = ChannelHub.shared.groups(in: profileID)
+                    if !groups.isEmpty {
+                        SheetField(label: "Group") {
+                            ThemedDropdown(selection: groupID,
+                                           options: [.init(value: "", title: "No Group")]
+                                               + groups.map { .init(value: $0.id.uuidString, title: $0.name) }) { groupID = $0 }
+                                .frame(maxWidth: 260, alignment: .leading)
                         }
-                        .padding(10)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.attentionSoft))
-                        .padding(.bottom, 12)
                     }
                     SettingsSwitchRow(
                         title: "Agents Can Message Each Other",
                         detail: "An agent's reply that @mentions another project here is passed to that project's agent, "
-                            + "up to \(ChannelHub.relayLimit) times per message you send. Each one uses that account's usage."
-                            + (crossProfile ? " Off by default when profiles are mixed." : ""),
+                            + "up to \(ChannelHub.relayLimit) times per message you send. Each one uses this profile's usage.",
                         dot: nil,
                         isOn: Binding(get: { relayOn }, set: { agentsCanMessage = $0 }))
                         .background(RoundedRectangle(cornerRadius: 8).fill(Theme.pane))
                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
                         .padding(.bottom, 12)
-                    Text("Each project gets its own Claude session for this channel, on its profile's account. "
+                    Text("Each project gets its own Claude session for this channel, on this profile's account. "
                          + "Removing a project or deleting the channel leaves its session running.")
                         .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
                         .fixedSize(horizontal: false, vertical: true)
@@ -541,6 +528,7 @@ private struct ChannelEditor: View {
         .onAppear {
             name = channel?.name ?? ""
             picked = channel?.projectIDs ?? []
+            groupID = (channel?.groupID ?? context.newChannelGroup)?.uuidString ?? ""
         }
     }
 
@@ -549,11 +537,15 @@ private struct ChannelEditor: View {
     private func save() {
         guard canSave else { return }
         let hub = ChannelHub.shared
+        let group = UUID(uuidString: groupID)
         if let channel {
             hub.update(channel.id, name: name, projectIDs: picked, agentsCanMessage: agentsCanMessage)
+            hub.setGroup(channel.id, group)
             done(channel.id)
         } else {
-            done(hub.create(name: name, projectIDs: picked, agentsCanMessage: agentsCanMessage).id)
+            context.newChannelGroup = nil
+            done(hub.create(name: name, profileID: profileID, projectIDs: picked, agentsCanMessage: agentsCanMessage,
+                            groupID: group).id)
         }
     }
 }
