@@ -109,7 +109,19 @@ struct DuetRemoteToolsTests {
         }
         let local = try await toolNames(.local)
         #expect(local.contains("send_prompt"))
-        #expect(!local.contains("start_task"))
+        // The local server has its own task tools (ControlTools+Tasks); Claude Duet's never reach it, and its own
+        // never reach Claude Duet: only the local start_task takes an access level.
+        #expect(local.contains("start_task"))
+        #expect(try await startTaskProperties(.local).contains("access"))
+        #expect(try await !startTaskProperties(.remote).contains("access"))
+    }
+
+    private func startTaskProperties(_ transport: ControlTransport) async throws -> Set<String> {
+        let reply = try await call("tools/list", transport: transport)
+        let tools = (reply["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
+        let start = tools.first { $0["name"] as? String == "start_task" }
+        let properties = (start?["inputSchema"] as? [String: Any])?["properties"] as? [String: Any] ?? [:]
+        return Set(properties.keys)
     }
 
     @Test @MainActor func remoteInitializeNamesTheConnector() async throws {

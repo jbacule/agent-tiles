@@ -591,6 +591,12 @@ final class BrainChat {
         case "remove_worktree": return "Removed a worktree"
         case "remove_worktrees":
             return (input?["dry_run"] as? Bool) == true ? "Checked which worktrees would be removed" : "Removed worktrees"
+        case "list_tasks": return "Checked tasks"
+        case "start_task": return "Started a task"
+        case "get_task": return "Checked a task"
+        case "wait_for_task": return "Followed a task"
+        case "continue_task": return "Sent a follow-up to a task"
+        case "stop_task": return "Stopped a task"
         case "list_channels": return "Checked channels"
         case "read_channel":
             return (input?["channel"] as? String).flatMap { UUID(uuidString: $0) == nil ? "Read #\(ChannelNames.clean($0))" : nil }

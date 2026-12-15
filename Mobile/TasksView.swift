@@ -95,6 +95,7 @@ enum MobileTasks {
         case "phone": "iphone"
         case "duet": "sparkles"
         case "schedule": "clock.arrow.circlepath"
+        case "session": "terminal"
         default: "desktopcomputer"
         }
     }
@@ -104,6 +105,7 @@ enum MobileTasks {
         case "phone": "iPhone"
         case "duet": "Claude Duet"
         case "schedule": task.schedule.map { "Schedule: \($0)" } ?? "Schedule"
+        case "session": "Claude Code"
         default: "Mac"
         }
     }

@@ -292,6 +292,7 @@ extension DuetTask.Source {
         case .phone: "iPhone"
         case .duet: "Claude Duet"
         case .schedule: "Schedule"
+        case .session: "Claude Code"
         }
     }
 }

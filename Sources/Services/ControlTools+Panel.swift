@@ -54,6 +54,7 @@ extension ControlTools {
 
     /// `call`, plus the panel tools, which wait on git and the file system.
     static func callAsync(_ name: String, _ args: [String: Any], store: AppStore) async -> Result {
+        if let result = await callTaskTool(name, args, store: store) { return result }
         switch name {
         case "clear_done_agents": return clearDone(args, store)
         case "list_agent_files": return await listAgentFiles(args, store)

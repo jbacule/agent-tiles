@@ -23,7 +23,9 @@ enum ControlTools {
     digests of past sessions (title, first ask, files, commits, last reply). \
     For disk space or cleanup, start with cleanup_recommendations, and confirm before trashing or removing anything. \
     Channels group one profile's projects messaged together: list_channels, read_channel (messages and replies), create_channel, \
-    and post_to_channel (confirm with the user first; replies arrive in the channel later, so read_channel after).
+    and post_to_channel (confirm with the user first; replies arrive in the channel later, so read_channel after). \
+    To hand work off in the background, start_task runs a Claude session in a project (in its own worktree by default) \
+    and wait_for_task follows it to its summary; list_tasks, continue_task and stop_task manage tasks.
     """
 
     // MARK: Definitions
@@ -101,7 +103,7 @@ enum ControlTools {
                   "since": string("Only sessions active on or after this date (YYYY-MM-DD)."),
                   "limit": ["type": "integer", "description": "Maximum results (default 30, at most 200)."]],
                  readOnly: true),
-        ] + panelDefinitions + channelDefinitions
+        ] + panelDefinitions + channelDefinitions + taskDefinitions
     }
 
     static func tool(_ name: String, _ description: String, _ properties: [String: Any],

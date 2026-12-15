@@ -41,10 +41,10 @@ Clicking a channel in the sidebar (or its row in the agents panel) opens it as a
 
 ## Tasks
 
-A task runs a prompt in the background in one of the profile's projects, by default in its own git worktree and branch (`task/…`), so it doesn't touch the project folder. Start one with `+` on the sidebar's **Tasks** header, from the iPhone or iPad, from a schedule, or from Claude Duet. They all share one list per profile.
+A task runs a prompt in the background in one of the profile's projects, by default in its own git worktree and branch (`task/…`), so it doesn't touch the project folder. Start one with `+` on the sidebar's **Tasks** header, from the iPhone or iPad, from a schedule, from Claude Duet, or from any Claude Code session connected to Agent Tiles' MCP server (`start_task`, see below). They all share one list per profile.
 
 - **Sidebar:** tasks that are working or need you come first, then the five latest finished ones (Show More for the rest). Clicking one opens it as a tab in the window's center: prompt, state, branch, changes and commits, the summary Claude writes at the end, and Continue (another prompt in the same session), Stop and Open Terminal.
-- **Access:** each task picks **Ask for Approval** (Claude Code's default), **Auto** or **Full Access**. Tasks from the Mac and phone start at Ask for Approval; Claude Duet's use the workspace's level, and scheduled ones the schedule's.
+- **Access:** each task picks **Ask for Approval** (Claude Code's default), **Auto** or **Full Access**. Tasks from the Mac, the phone and Claude Code start at Ask for Approval; Claude Duet's use the workspace's level, and scheduled ones the schedule's.
 - Tasks are saved in `<support folder>/duet/tasks.json`. Clear Finished removes the done, failed and stopped ones.
 
 ## Schedules
@@ -58,7 +58,7 @@ Agent Tiles starts a schedule's prompt as a task at its times: once, every N hou
 
 ## Control via MCP
 
-Another app, such as a voice assistant or any Claude Code session, can watch and steer Agent Tiles through a local MCP server. Turn it on in **Settings ▸ General**, then register it once with the command shown there (`claude mcp add --scope user agent-tiles -- "…/AgentTiles/mcp/agent-tiles-mcp"`). Tools: `list_profiles` (account and plan usage per profile), `list_projects`, `list_agents` (state and timing), `start_session`, `send_prompt`, `answer_permission`, `show_agent`, `show_profile`, `list_sessions`, `resume_session`, `stop_session`, `add_project`, `create_profile`, `list_channels` (optionally one profile's), `read_channel` (a channel's messages and agents' replies, so the Assistant can summarize it), `create_channel`, `post_to_channel` (labeled as from the Assistant in the channel), and with Session Brain on, `session_overview` and `search_sessions`.
+Another app, such as a voice assistant or any Claude Code session, can watch and steer Agent Tiles through a local MCP server. Turn it on in **Settings ▸ General**, then register it once with the command shown there (`claude mcp add --scope user agent-tiles -- "…/AgentTiles/mcp/agent-tiles-mcp"`). Tools: `list_profiles` (account and plan usage per profile), `list_projects`, `list_agents` (state and timing), `start_session`, `send_prompt`, `answer_permission`, `show_agent`, `show_profile`, `list_sessions`, `resume_session`, `stop_session`, `add_project`, `create_profile`, `list_channels` (optionally one profile's), `read_channel` (a channel's messages and agents' replies, so the Assistant can summarize it), `create_channel`, `post_to_channel` (labeled as from the Assistant in the channel), the task tools `start_task` (a background task in a project, its own worktree by default, at access `ask`, `auto` or `full`), `wait_for_task` and `get_task` (state, changes, commits and the summary), `list_tasks`, `continue_task` and `stop_task`, and with Session Brain on, `session_overview` and `search_sessions`. So a Claude Code session, even `claude` in a plain terminal, can hand work off as a task and get the result back; it shows in the Tasks list as from Claude Code.
 
 It shares status only, never what a session says: no titles, prompts, replies, tool details or terminal output. So a controller signed in to one Claude account can watch profiles on other accounts without their content crossing over. Sessions and prompts it starts run on the profile's own account.
 

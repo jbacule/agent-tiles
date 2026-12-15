@@ -122,6 +122,7 @@ extension DuetTask.Source {
         case .phone: "iphone"
         case .duet: "sparkles"
         case .schedule: "clock.arrow.circlepath"
+        case .session: "terminal"
         }
     }
 }
