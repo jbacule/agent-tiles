@@ -3,96 +3,21 @@ import Testing
 @testable import Agent_Tiles_Dev
 
 struct DuetPolicyTests {
-    private let rules = DuetPolicy.rules(for: DuetAccess(enabled: true))
-
-    private func blocked(_ command: String, _ rules: [DuetPolicy.Rule]? = nil) -> Bool {
-        DuetPolicy.blockedRule(command: command, rules: rules ?? self.rules) != nil
-    }
-
-    @Test func blocksPushPRAndCloudCommands() {
-        #expect(blocked("git push origin main"))
-        #expect(blocked("git -C ../repo push --force"))
-        #expect(blocked("/usr/bin/git push"))
-        #expect(blocked("gh pr create --fill"))
-        #expect(blocked("gh pr merge 12 --squash"))
-        #expect(blocked("gh api repos/x/y -X DELETE"))
-        #expect(blocked("aws s3 rm s3://bucket --recursive"))
-        #expect(blocked("sudo aws sts get-caller-identity"))
-        #expect(blocked("terraform apply -auto-approve"))
-        #expect(blocked("kubectl delete ns infra"))
-        #expect(blocked("npx cdk deploy"))
-    }
-
-    @Test func catchesWrappersAndChains() {
-        #expect(blocked(#"bash -c "git push""#))
-        #expect(blocked("sh -c 'aws s3 ls'"))
-        #expect(blocked("npm test && git push"))
-        #expect(blocked("echo ok; terraform destroy"))
-        #expect(blocked("$(git push)"))
-    }
-
-    @Test func allowsEverydayCommands() {
-        #expect(!blocked("git status"))
-        #expect(!blocked("git commit -m 'push the button'"))
-        #expect(!blocked("swift test"))
-        #expect(!blocked("ls -la ~/.aws-notes"))
-        #expect(!blocked("grep -rn deploy docs/"))
-        #expect(!blocked("git log --oneline"))
-    }
-
-    @Test func workspacePatternsAddRules() {
-        let access = DuetAccess(enabled: true, blockedPatterns: ["psql", "npm run release", DuetPolicy.deployScripts])
-        let rules = DuetPolicy.rules(for: access)
-        #expect(blocked("psql -h db.internal", rules))
-        #expect(blocked("npm run release", rules))
-        #expect(blocked("./scripts/deploy-prod.sh", rules))
-        #expect(blocked("npm run deploy:staging", rules))
-        #expect(!blocked("grep deploy README.md", rules))
-        #expect(!blocked("psql", self.rules))
-    }
-
-    @Test func denyRulesUseClaudeCodeSyntax() {
-        let access = DuetAccess(enabled: true, blockedPatterns: ["mcp__claude_ai_Atlassian", DuetPolicy.deployScripts])
-        let deny = DuetPolicy.denyRules(for: access)
-        #expect(deny.contains("Bash(git push:*)"))
-        #expect(deny.contains("Bash(aws:*)"))
-        #expect(deny.contains("mcp__claude_ai_Atlassian"))
-        #expect(!deny.contains { $0.contains("deploy scripts") })
-        // MCP names aren't Bash commands, so the guard hook doesn't get them.
-        #expect(!DuetPolicy.guardLines(for: access).contains(""))
-    }
-
-    @Test func approvalsNoneRefusesEverythingButDeny() {
-        let access = DuetAccess(enabled: true, approvals: .none)
-        #expect(DuetPolicy.mayAllow(summary: "Read(/repo/a.swift)", access: access, taskFolder: "/repo") != .allowed)
-    }
-
-    @Test func approvalsSafeOnlyAllowsReadsAndEditsInTheFolder() {
-        let access = DuetAccess(enabled: true, approvals: .safeOnly)
-        #expect(DuetPolicy.mayAllow(summary: "Read(/etc/hosts)", access: access, taskFolder: "/repo") == .allowed)
-        #expect(DuetPolicy.mayAllow(summary: "Edit(/repo/wt/Sources/A.swift)", access: access, taskFolder: "/repo/wt") == .allowed)
-        #expect(DuetPolicy.mayAllow(summary: "Edit(Sources/A.swift)", access: access, taskFolder: "/repo/wt") == .allowed)
-        #expect(DuetPolicy.mayAllow(summary: "Write(/repo/wt/../other/x)", access: access, taskFolder: "/repo/wt") != .allowed)
-        #expect(DuetPolicy.mayAllow(summary: "Edit(/repo/wt-other/x)", access: access, taskFolder: "/repo/wt") != .allowed)
-        #expect(DuetPolicy.mayAllow(summary: "Bash(swift test)", access: access, taskFolder: "/repo/wt") != .allowed)
-        #expect(DuetPolicy.mayAllow(summary: "WebFetch", access: access, taskFolder: "/repo/wt") != .allowed)
-    }
-
-    @Test func blockedCommandsAreRefusedWhateverTheSetting() {
-        let access = DuetAccess(enabled: true, approvals: .safeOnly)
-        guard case .refused(let why) = DuetPolicy.mayAllow(summary: "Bash(git push origin main)", access: access,
-                                                            taskFolder: "/repo") else {
-            Issue.record("push was allowed")
-            return
-        }
-        #expect(why.contains("git push"))
+    @Test func accessLevelsMapToClaudeCodeModes() {
+        #expect(DuetAccess.Access.ask.permissionMode == nil)
+        #expect(DuetAccess.Access.auto.permissionMode == "auto")
+        #expect(DuetAccess.Access.full.permissionMode == "bypassPermissions")
+        #expect(DuetAccess.Access.allCases.map(\.title) == ["Ask for Approval", "Auto", "Full Access"])
+        // The one-time warning for each mode is skipped, since no one is at the Mac to answer it.
+        #expect(DuetAccess.Access.ask.settings.isEmpty)
+        #expect(DuetAccess.Access.auto.settings["skipAutoPermissionPrompt"] as? Bool == true)
+        #expect(DuetAccess.Access.full.settings["skipDangerousModePermissionPrompt"] as? Bool == true)
     }
 
     @Test func disabledIsTheDefault() {
         #expect(Profile(name: "GUSI").duetAccess.enabled == false)
-        #expect(DuetAccess().launchPermissionMode == nil)
-        #expect(DuetAccess(permissionMode: "bypassPermissions").launchPermissionMode == nil)
-        #expect(DuetAccess(permissionMode: "acceptEdits").launchPermissionMode == "acceptEdits")
+        #expect(DuetAccess().level == .ask)
+        #expect(DuetAccess(access: .full).level == .full)
     }
 
     @Test func oldSavesStillDecode() throws {
@@ -101,57 +26,14 @@ struct DuetPolicyTests {
         #expect(profile.duet == nil)
     }
 
-    @Test func allowGitLiftsPushAndPRCreationOnly() {
-        let access = DuetAccess(enabled: true, allowGit: true)
-        let rules = DuetPolicy.rules(for: access)
-        #expect(!blocked("git push", rules))
-        #expect(!blocked("git push -u origin feat/ctp-1-login", rules))
-        #expect(!blocked("git push origin HEAD:feat/x", rules))
-        #expect(!blocked("git -C ../wt push --set-upstream origin feat/x", rules))
-        #expect(!blocked("gh pr create --fill", rules))
-        #expect(!blocked("git pull --rebase && git merge main", rules))
-        // Rewriting or deleting remote history stays blocked.
-        #expect(blocked("git push --force", rules))
-        #expect(blocked("git push -f origin main", rules))
-        #expect(blocked("git push origin main --force-with-lease", rules))
-        #expect(blocked("git push -uf origin x", rules))
-        #expect(blocked("git push origin +main", rules))
-        #expect(blocked("git push origin --delete old", rules))
-        #expect(blocked("git push origin -d old", rules))
-        #expect(blocked("git push origin :old", rules))
-        #expect(blocked("git push --mirror", rules))
-        #expect(blocked(#"bash -c "git push --force""#, rules))
-        // So do merging PRs, gh api, deploys and cloud tools.
-        #expect(blocked("gh pr merge 12 --squash", rules))
-        #expect(blocked("gh api repos/x/y -X DELETE", rules))
-        #expect(blocked("wrangler deploy", rules))
-        #expect(blocked("aws s3 ls", rules))
-    }
-
-    @Test func allowGitWritesAllowRulesThatDenyRulesStillBeat() {
-        #expect(DuetPolicy.allowRules(for: DuetAccess(enabled: true)).isEmpty)
-        let access = DuetAccess(enabled: true, allowGit: true)
-        let allow = DuetPolicy.allowRules(for: access)
-        #expect(allow.contains("Bash(git push:*)"))
-        #expect(allow.contains("Bash(git commit:*)"))
-        #expect(allow.contains("Bash(gh pr create:*)"))
-        let deny = DuetPolicy.denyRules(for: access)
-        #expect(!deny.contains("Bash(git push:*)"))
-        #expect(!deny.contains("Bash(gh pr create:*)"))
-        #expect(deny.contains("Bash(git push --force:*)"))
-        #expect(deny.contains("Bash(git push -f:*)"))
-        #expect(deny.contains("Bash(gh pr merge:*)"))
-        // A workspace's own blocks win over the allow list.
-        let blockingPush = DuetAccess(enabled: true, blockedPatterns: ["git push"], allowGit: true)
-        #expect(!DuetPolicy.allowRules(for: blockingPush).contains("Bash(git push:*)"))
-        #expect(DuetPolicy.denyRules(for: blockingPush).contains("Bash(git push:*)"))
-    }
-
-    @Test func allowGitIsOffForOlderSaves() throws {
-        let json = #"{"enabled":true,"results":"summary","approvals":"none","blockedPatterns":[],"strictRedaction":false}"#
+    @Test func olderAccessSettingsDecodeAsAsk() throws {
+        let json = #"{"enabled":true,"results":"full","approvals":"safeOnly","blockedPatterns":["psql"],"#
+            + #""permissionMode":"acceptEdits","strictRedaction":true,"allowGit":true}"#
         let access = try JSONDecoder().decode(DuetAccess.self, from: Data(json.utf8))
         #expect(access.enabled)
-        #expect(!access.allowsGit)
+        #expect(access.results == .full)
+        #expect(access.strictRedaction)
+        #expect(access.level == .ask)
     }
 
     @Test func branchNamesAndSlugs() {
@@ -164,123 +46,41 @@ struct DuetPolicyTests {
     }
 }
 
-/// Runs the real guard script (`DuetGuard.script`) the way Claude Code would.
-struct DuetGuardScriptTests {
-    private func run(_ hookInput: String, duet: Bool = true, rules: [String]? = nil, audit: URL? = nil) throws -> String {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("duet-guard-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let script = dir.appendingPathComponent("guard")
-        try Data(DuetGuard.script.utf8).write(to: script)
-        let rulesFile = dir.appendingPathComponent("rules.txt")
-        let lines = rules ?? DuetPolicy.guardLines(for: DuetAccess(enabled: true))
-        try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: rulesFile)
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = [script.path]
-        var env = ["PATH": "/usr/bin:/bin"]
-        if duet { env["AGENT_TILES_DUET"] = "1"; env["AGENT_TILES_DUET_RULES"] = rulesFile.path }
-        if let audit { env["AGENT_TILES_DUET_AUDIT"] = audit.path; env["AGENT_TILES_DUET_TASK"] = "t-123" }
-        process.environment = env
-        let input = Pipe(), output = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        try process.run()
-        input.fileHandleForWriting.write(Data(hookInput.utf8))
-        try input.fileHandleForWriting.close()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0)
-        return String(decoding: data, as: UTF8.self)
+/// Older builds installed a `PreToolUse` guard hook for remote tasks; this build takes it out again.
+struct DuetGuardRemovalTests {
+    private var guardHandler: [String: Any] {
+        ["type": "command", "command": "'/x/\(DuetGuard.marker)'", "timeout": 10]
     }
 
-    private func bash(_ command: String) -> String {
-        let payload: [String: Any] = ["hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": "/tmp/deploy-notes",
-                                      "tool_input": ["command": command]]
-        let data = try! JSONSerialization.data(withJSONObject: payload)
-        return String(decoding: data, as: UTF8.self)
+    @Test func removesOnlyTheGuard() {
+        let other: [String: Any] = ["matcher": "*", "hooks": [["type": "command", "command": "other"]]]
+        let settings: [String: Any] = ["model": "opus", "hooks": [
+            "PreToolUse": [other, ["matcher": "Bash", "hooks": [guardHandler]]],
+            "Stop": [["hooks": [["type": "command", "command": "stop-hook"]]]],
+        ]]
+        #expect(DuetGuard.isInstalled(in: settings))
+        let cleaned = DuetGuard.removing(from: settings)
+        #expect(!DuetGuard.isInstalled(in: cleaned))
+        #expect(cleaned["model"] as? String == "opus")
+        let hooks = cleaned["hooks"] as? [String: Any]
+        #expect((hooks?["PreToolUse"] as? [Any])?.count == 1)
+        #expect(hooks?["Stop"] != nil)
     }
 
-    @Test func deniesBlockedCommands() throws {
-        for command in ["git push origin main", #"bash -c "git push""#, "aws s3 ls", "cd x && gh pr create --fill"] {
-            let out = try run(bash(command))
-            #expect(out.contains(#""permissionDecision":"deny""#), "\(command) wasn't denied")
-        }
+    @Test func dropsEmptyGroupsAndKeepsSharedOnes() {
+        let shared: [String: Any] = ["matcher": "Bash", "hooks": [guardHandler, ["type": "command", "command": "mine"]]]
+        let cleaned = DuetGuard.removing(from: ["hooks": ["PreToolUse": [shared]]])
+        let groups = (cleaned["hooks"] as? [String: Any])?["PreToolUse"] as? [[String: Any]]
+        #expect((groups?.first?["hooks"] as? [Any])?.count == 1)
+        let onlyGuard = DuetGuard.removing(from: ["hooks": ["PreToolUse": [["matcher": "Bash", "hooks": [guardHandler]]]]])
+        #expect(onlyGuard["hooks"] == nil)
     }
 
-    @Test func allowsOrdinaryCommands() throws {
-        for command in ["git status", "swift test", "git commit -m 'deploy notes'"] {
-            #expect(try run(bash(command)).isEmpty, "\(command) was denied")
-        }
-    }
-
-    @Test func allowGitLetsPushThroughButNotForcePush() throws {
-        let lines = DuetPolicy.guardLines(for: DuetAccess(enabled: true, allowGit: true))
-        for command in ["git push -u origin feat/x", "gh pr create --fill", "git pull && git push"] {
-            #expect(try run(bash(command), rules: lines).isEmpty, "\(command) was denied")
-        }
-        for command in ["git push --force", "git push -f origin main", "git push origin :old", "git push origin +main",
-                        #"bash -c "git push --delete old""#, "gh pr merge 3", "wrangler deploy"] {
-            #expect(try run(bash(command), rules: lines).contains(#""permissionDecision":"deny""#), "\(command) wasn't denied")
-        }
-    }
-
-    @Test func notesPushesAndPRsInTheAuditLog() throws {
-        let lines = DuetPolicy.guardLines(for: DuetAccess(enabled: true, allowGit: true))
-        let audit = FileManager.default.temporaryDirectory.appendingPathComponent("duet-audit-\(UUID().uuidString).jsonl")
-        defer { try? FileManager.default.removeItem(at: audit) }
-        _ = try run(bash("git commit -m 'push it'"), rules: lines, audit: audit)
-        _ = try run(bash("git push -u origin feat/x"), rules: lines, audit: audit)
-        _ = try run(bash("gh pr create --fill"), rules: lines, audit: audit)
-        let entries = try String(contentsOf: audit, encoding: .utf8).split(separator: "\n").map {
-            try JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
-        }
-        #expect(entries.count == 2)
-        #expect(entries.first??["tool"] as? String == "bash: git push")
-        #expect(entries.last??["tool"] as? String == "bash: gh pr create")
-        #expect(entries.first??["task_id"] as? String == "t-123")
-    }
-
-    @Test func doesNothingOutsideRemoteTasks() throws {
-        #expect(try run(bash("git push"), duet: false).isEmpty)
-    }
-
-    @Test func ignoresOtherTools() throws {
-        let read = #"{"tool_name":"Read","tool_input":{"file_path":"/repo/git push.txt"}}"#
-        #expect(try run(read).isEmpty)
-    }
-
-    @Test func failsClosedWithoutRules() throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("duet-guard-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let script = dir.appendingPathComponent("guard")
-        try Data(DuetGuard.script.utf8).write(to: script)
-        process.arguments = [script.path]
-        process.environment = ["PATH": "/usr/bin:/bin", "AGENT_TILES_DUET": "1", "AGENT_TILES_DUET_RULES": dir.path + "/missing"]
-        let input = Pipe(), output = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        try process.run()
-        input.fileHandleForWriting.write(Data(bash("ls").utf8))
-        try input.fileHandleForWriting.close()
-        let out = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        process.waitUntilExit()
-        #expect(out.contains("deny"))
-    }
-
-    @Test func installsAlongsideOtherHooks() {
-        let existing: [String: Any] = ["hooks": ["PreToolUse": [["matcher": "*", "hooks": [["type": "command", "command": "other"]]]]]]
-        let updated = DuetGuard.installing(into: existing)
-        #expect(DuetGuard.isInstalled(in: updated))
-        let groups = (updated["hooks"] as? [String: Any])?["PreToolUse"] as? [Any]
-        #expect(groups?.count == 2)
-        // Idempotent, and the event hook's removal leaves it alone.
-        #expect(((DuetGuard.installing(into: updated)["hooks"] as? [String: Any])?["PreToolUse"] as? [Any])?.count == 2)
-        #expect(DuetGuard.isInstalled(in: HookSettings.removing(from: updated)))
+    @Test func leavesTheOtherBuildsGuard() {
+        let otherBuild: [String: Any] = ["type": "command", "command": "'/x/SomeOtherBuild/hooks/agent-tiles-duet-guard'"]
+        let settings: [String: Any] = ["hooks": ["PreToolUse": [["matcher": "Bash", "hooks": [otherBuild]]]]]
+        #expect(!DuetGuard.isInstalled(in: settings))
+        #expect((DuetGuard.removing(from: settings)["hooks"] as? [String: Any]) != nil)
     }
 }
 

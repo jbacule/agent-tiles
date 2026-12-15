@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// Settings → Claude Duet: pair with the gateway, see the link's state, and choose per profile what Claude Duet may
-/// do (`DuetAccess`). Remote tasks, guard rails and the audit log are in `DuetTasks`, `DuetGuard` and `DuetAudit`.
+/// do (`DuetAccess`). Remote tasks and the audit log are in `DuetTasks` and `DuetAudit`.
 struct DuetSettingsView: View {
     @Environment(AppStore.self) private var store
     @State private var gateway = GatewayClient.shared
@@ -27,9 +27,8 @@ struct DuetSettingsView: View {
 
                 SectionLabel(title: "Workspaces")
                     .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 4)
-                Text("Each profile is a workspace in Claude Duet, on its own Claude account. Deploy and cloud commands "
-                     + "are always blocked for remote tasks, and push and PRs too unless the workspace allows git; "
-                     + "approve those on the Mac or the iPhone.")
+                Text("Each profile is a workspace in Claude Duet, on its own Claude account. Its access level decides "
+                     + "how much remote tasks may do without asking.")
                     .font(.system(size: 11)).foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 10).padding(.bottom, 8)
@@ -224,8 +223,6 @@ struct DuetSettingsView: View {
 private struct DuetProfileCard: View {
     @Environment(AppStore.self) private var store
     let profileID: UUID
-    @State private var patterns = ""
-    @State private var patternsLoaded = false
 
     var body: some View {
         if let profile = store.profile(profileID) {
@@ -240,37 +237,21 @@ private struct DuetProfileCard: View {
                 if access.enabled {
                     Theme.line.frame(height: 1)
                     SettingsPickerRow(
+                        title: "Access",
+                        detail: "How remote tasks run. Ask for Approval waits for you (or Claude Duet) to allow each "
+                            + "edit and command, Auto lets Claude decide what's safe, Full Access never asks.",
+                        selection: access.level.rawValue,
+                        options: DuetAccess.Access.allCases.map { .init(value: $0.rawValue, title: $0.title) }) { value in
+                        change { $0.access = DuetAccess.Access(rawValue: value) ?? .ask }
+                    }
+                    Theme.line.frame(height: 1)
+                    SettingsPickerRow(
                         title: "Results",
                         detail: "What leaves the Mac when a task finishes. Everything is redacted first.",
                         selection: access.results.rawValue,
                         options: DuetAccess.Results.allCases.map { .init(value: $0.rawValue, title: $0.title) }) { value in
                         change { $0.results = DuetAccess.Results(rawValue: value) ?? .summary }
                     }
-                    Theme.line.frame(height: 1)
-                    SettingsPickerRow(
-                        title: "Remote Approvals",
-                        detail: "Which permission prompts Claude Duet may allow. Denying always works.",
-                        selection: access.approvals.rawValue,
-                        options: DuetAccess.Approvals.allCases.map { .init(value: $0.rawValue, title: $0.title) }) { value in
-                        change { $0.approvals = DuetAccess.Approvals(rawValue: value) ?? .none }
-                    }
-                    Theme.line.frame(height: 1)
-                    SettingsPickerRow(
-                        title: "Permission Mode",
-                        detail: "How remote tasks start. Accept Edits lets small tasks finish without stopping for each file edit.",
-                        selection: access.permissionMode ?? "",
-                        options: [.init(value: "", title: "Ask for Each Edit"),
-                                  .init(value: "acceptEdits", title: "Accept Edits"),
-                                  .init(value: "plan", title: "Plan Only")]) { value in
-                        change { $0.permissionMode = value.isEmpty ? nil : value }
-                    }
-                    Theme.line.frame(height: 1)
-                    SettingsSwitchRow(
-                        title: "Allow Git Commands",
-                        detail: "Remote tasks run git without asking: commit, pull, push, merge, rebase, branches, and "
-                            + "gh pr create. Force pushes, deleting remote branches and merging PRs stay blocked.",
-                        dot: nil,
-                        isOn: Binding(get: { access.allowsGit }, set: { on in change { $0.allowGit = on ? true : nil } }))
                     Theme.line.frame(height: 1)
                     SettingsSwitchRow(
                         title: "Strict Redaction",
@@ -279,44 +260,11 @@ private struct DuetProfileCard: View {
                         dot: nil,
                         isOn: Binding(get: { access.strictRedaction }, set: { on in change { $0.strictRedaction = on } }))
                     Theme.line.frame(height: 1)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Extra Blocked Commands").font(.system(size: 12.5)).foregroundStyle(Theme.fg)
-                        Text("One per line, as a command starts (psql, npm run release), \"deploy scripts\" for scripts "
-                             + "named like deploys, or an MCP tool or server such as mcp__claude_ai_Atlassian.")
-                            .font(.system(size: 11)).foregroundStyle(Theme.faint)
-                            .fixedSize(horizontal: false, vertical: true)
-                        TextEditor(text: $patterns)
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(Theme.fg)
-                            .scrollContentBackground(.hidden)
-                            .frame(height: 64)
-                            .padding(6)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bg))
-                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line2))
-                        HStack {
-                            Spacer()
-                            Button("Save Blocked Commands") {
-                                let list = patterns.split(whereSeparator: \.isNewline)
-                                    .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                                change { $0.blockedPatterns = list }
-                            }
-                            .buttonStyle(SidebarButtonStyle(compact: true))
-                            .disabled(patterns.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-                                .filter { !$0.isEmpty } == access.blockedPatterns)
-                        }
-                    }
-                    .padding(.horizontal, 12).padding(.vertical, 10)
-                    Theme.line.frame(height: 1)
                     worktreeCommands(profile)
                 }
             }
             .background(RoundedRectangle(cornerRadius: 8).fill(Theme.pane))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line))
-            .onAppear {
-                guard !patternsLoaded else { return }
-                patterns = access.blockedPatterns.joined(separator: "\n")
-                patternsLoaded = true
-            }
         }
     }
 
@@ -342,7 +290,6 @@ private struct DuetProfileCard: View {
         edit(&access)
         store.profiles[i].duet = access
         store.save()
-        DuetGuard.installAll(store)
     }
 }
 

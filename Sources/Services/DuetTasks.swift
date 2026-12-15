@@ -76,7 +76,7 @@ final class DuetTasks {
         shared.timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
             MainActor.assumeIsolated { shared.syncAll() }
         }
-        DuetGuard.installAll(store)
+        DuetGuard.removeAll(store)
     }
 
     // MARK: Lookups
@@ -166,23 +166,15 @@ final class DuetTasks {
 
     // MARK: Guard rails
 
-    /// The extras a remote task's terminal starts with: Claude Code deny (and allow) rules and permission mode (`--settings`,
-    /// `--permission-mode`), the guard hook's switch and rules file, and optional model and effort.
+    /// The extras a remote task's terminal starts with: the workspace's access level (`--permission-mode`, and
+    /// `--settings` that skip that mode's one-time warning), and optional model and effort.
     func launchExtras(for profile: Profile, taskID: String, model: String? = nil, effort: String? = nil) -> LaunchExtras {
-        let access = profile.duetAccess
-        let rules = DuetGuard.writeRules(for: profile.id, access: access)
-        var args = ["--settings", writeSettings(for: profile.id, access: access).path]
-        if let mode = access.launchPermissionMode { args += ["--permission-mode", mode] }
+        let level = profile.duetAccess.level
+        var args = ["--settings", writeSettings(for: profile.id, level: level).path]
+        if let mode = level.permissionMode { args += ["--permission-mode", mode] }
         if let model, !model.isEmpty { args += ["--model", model] }
         if let effort, !effort.isEmpty { args += ["--effort", effort] }
-        var environment = [
-            "AGENT_TILES_DUET": "1",
-            "AGENT_TILES_DUET_RULES": rules.path,
-            "AGENT_TILES_DUET_TASK": taskID,
-        ]
-        // Where git is allowed, the guard hook notes each push and PR in the audit log.
-        if access.allowsGit { environment["AGENT_TILES_DUET_AUDIT"] = DuetAudit.url.path }
-        return LaunchExtras(arguments: args, environment: environment)
+        return LaunchExtras(arguments: args, environment: ["AGENT_TILES_DUET": "1", "AGENT_TILES_DUET_TASK": taskID])
     }
 
     /// For a terminal started without its own extras (restored at launch, or resumed by `continue_task`).
@@ -192,14 +184,11 @@ final class DuetTasks {
         return launchExtras(for: profile, taskID: task.id)
     }
 
-    private func writeSettings(for profileID: UUID, access: DuetAccess) -> URL {
+    private func writeSettings(for profileID: UUID, level: DuetAccess.Access) -> URL {
         let dir = Self.directory.appendingPathComponent("settings", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent(profileID.uuidString + ".json")
-        var permissions: [String: Any] = ["deny": DuetPolicy.denyRules(for: access)]
-        let allow = DuetPolicy.allowRules(for: access)
-        if !allow.isEmpty { permissions["allow"] = allow }
-        let settings: [String: Any] = ["permissions": permissions]
+        let settings = level.settings
         if let data = try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
            (try? Data(contentsOf: url)) != data {
             try? data.write(to: url, options: .atomic)

@@ -5,8 +5,8 @@ import Foundation
 /// A smaller, task-shaped set than `ControlTools`: workspaces are profiles with Duet turned on, work happens in
 /// tasks (`DuetTasks`), and nothing that adds, removes, trashes or reveals is offered. Every result is a short line
 /// plus a JSON block, with no transcripts, diffs or file contents; any text from Claude, git or a prompt goes through
-/// `DuetRedactor` and the workspace's results mode. Push, PR, deploy and cloud commands are blocked inside the task
-/// (`DuetPolicy`, `DuetGuard`) and can't be approved from here.
+/// `DuetRedactor` and the workspace's results mode. What a task may run is the workspace's access level
+/// (`DuetAccess.Access`): ask, auto or full.
 @MainActor
 enum DuetTools {
     /// A tool result: the lead line, the JSON block, and what the audit log records.
@@ -28,10 +28,10 @@ enum DuetTools {
     list_projects to find where to work, then start_task with a clear prompt. Tasks run in the background, \
     usually in their own git worktree: poll with wait_for_task (up to 20 seconds per call) or get_task, and send \
     follow-ups with continue_task once a task is done. Results come back as a summary or less, depending on the \
-    workspace. Merging PRs, deploys and cloud commands are blocked for remote tasks: say so and leave that step \
-    for Josh on the Mac or iPhone. Pushing and opening PRs work only in workspaces where list_workspaces shows \
-    git_allowed (force pushes and deleting remote branches never do); elsewhere they're blocked too. Confirm with the user before stopping a task or answering \
-    a permission prompt.
+    workspace. Each workspace has an access level (list_workspaces): ask (Claude asks before edits and commands, \
+    and the task waits in needs_you), auto (Claude decides what's safe and asks about the rest) or full (no \
+    prompts). Answer a task's permission prompt with answer_task_permission. Confirm with the user before \
+    stopping a task or answering a permission prompt.
     """
 
     // MARK: Definitions
@@ -41,8 +41,8 @@ enum DuetTools {
         let s = ControlTools.string
         return [
             t("list_workspaces",
-              "Workspaces (Agent Tiles profiles) open to remote tasks, with their results and approvals modes, whether git "
-                + "(push and PRs included) is allowed, and agent counts.",
+              "Workspaces (Agent Tiles profiles) open to remote tasks, with their access level (ask, auto or full), "
+                + "results mode and agent counts.",
               [:], [], true, false),
             t("list_projects",
               "Projects in the enabled workspaces: id, name, workspace, default branch and how task worktrees are made.",
@@ -80,8 +80,7 @@ enum DuetTools {
               ["task_id": s("Task (from list_tasks)."), "prompt": s("The follow-up.")],
               ["task_id", "prompt"], false, false),
             t("answer_task_permission",
-              "Allow or deny the permission prompt a task waits on (state needs_you). Denying always works; allowing "
-                + "only where the workspace permits it, and never for push, PR, deploy or cloud commands. Confirm with the user first.",
+              "Allow or deny the permission prompt a task waits on (state needs_you). Confirm with the user first.",
               ["task_id": s("Task (from list_tasks)."),
                "decision": ["type": "string", "enum": ["allow", "deny"], "description": "allow runs the tool once; deny refuses it."]],
               ["task_id", "decision"], false, true),
@@ -120,8 +119,7 @@ enum DuetTools {
             var counts: [String: Int] = [:]
             for a in store.agents(in: p.id) { counts[a.state.duetName, default: 0] += 1 }
             return ["id": p.id.uuidString, "name": p.name, "results_mode": p.duetAccess.results.rawValue,
-                    "approvals_mode": p.duetAccess.approvals.rawValue, "git_allowed": p.duetAccess.allowsGit,
-                    "agents": counts]
+                    "access": p.duetAccess.level.rawValue, "agents": counts]
         }
         let names = list.compactMap { $0["name"] as? String }.joined(separator: ", ")
         return Reply(text: list.isEmpty ? "No workspace is open to remote tasks. Turn one on in Agent Tiles Settings → Claude Duet."
@@ -356,7 +354,6 @@ enum DuetTools {
                             startedAt: .now, updatedAt: .now)
         DuetTasks.shared.add(task)
         audit.taskID = id
-        DuetGuard.installAll(store)
 
         // Worktree and launch happen after the reply, so Duet gets the id at once.
         Task { @MainActor in
@@ -500,7 +497,7 @@ enum DuetTools {
     private static func answerPermission(_ args: [String: Any], _ store: AppStore, _ audit: DuetAudit.Entry) -> Reply {
         switch lookup(args, store, audit) {
         case .failure(let f): return f.reply
-        case .success(let (task, profile, audit)):
+        case .success(let (task, _, audit)):
             guard let t = DuetTasks.shared.terminal(for: task), t.state == .needsYou, let pending = t.pendingPermission else {
                 return .error("not_found", "The task isn't waiting on a permission prompt.", audit)
             }
@@ -514,15 +511,10 @@ enum DuetTools {
                 a.decision = "denied"
                 return Reply(text: "Denied.", json: ["task_id": task.id, "decision": "deny"], audit: a)
             case "allow":
-                switch DuetPolicy.mayAllow(summary: pending.summary, access: profile.duetAccess, taskFolder: task.folder) {
-                case .refused(let why):
-                    return .error("blocked_by_policy", why, audit)
-                case .allowed:
-                    store.answer(t.id, .yes)
-                    var a = audit
-                    a.decision = "allowed"
-                    return Reply(text: "Allowed once.", json: ["task_id": task.id, "decision": "allow"], audit: a)
-                }
+                store.answer(t.id, .yes)
+                var a = audit
+                a.decision = "allowed"
+                return Reply(text: "Allowed once.", json: ["task_id": task.id, "decision": "allow"], audit: a)
             default:
                 return .error("invalid_arguments", "decision must be allow or deny.", audit)
             }
