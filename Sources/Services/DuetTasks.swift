@@ -15,6 +15,8 @@ struct DuetTask: Codable, Identifiable, Hashable {
     /// Where a task was started.
     enum Source: String, Codable {
         case mac, phone, duet, schedule
+        /// A Claude Code session, through Agent Tiles' MCP server (`ControlTools.start_task`).
+        case session
     }
 
     var id: String
@@ -167,6 +169,11 @@ final class DuetTasks {
                 if let end = t.turnEndedAt { task.finishedAt = end }
             }
             guard !task.state.isFinal else { return }
+            // Right after a prompt the terminal still shows how the last turn ended (done or idle) until Claude picks
+            // the prompt up. That only means finished once the agent ran, or a turn ended after the prompt went in.
+            let prompted = task.promptedAt ?? task.startedAt
+            let finished = task.hasRun || (t?.turnEndedAt).map { $0 > prompted } == true
+                || Date.now.timeIntervalSince(prompted) > 120
             switch t?.state {
             case .working?:
                 task.state = .working
@@ -174,12 +181,8 @@ final class DuetTasks {
             case .needsYou?:
                 task.state = .needs_you
                 task.hasRun = true
-            case .done?:
-                task.state = .done
-                task.hasRun = true
-            case .idle?:
-                // Claude takes a moment to pick up the first prompt; after that, idle means it finished.
-                task.state = task.hasRun || Date.now.timeIntervalSince(task.promptedAt ?? task.startedAt) > 120 ? .done : .working
+            case .done?, .idle?:
+                task.state = finished ? .done : .working
             case .shell?:
                 task.state = .stopped
                 task.note = "Claude exited in its terminal."
