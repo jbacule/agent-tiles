@@ -101,6 +101,59 @@ struct DuetPolicyTests {
         #expect(profile.duet == nil)
     }
 
+    @Test func allowGitLiftsPushAndPRCreationOnly() {
+        let access = DuetAccess(enabled: true, allowGit: true)
+        let rules = DuetPolicy.rules(for: access)
+        #expect(!blocked("git push", rules))
+        #expect(!blocked("git push -u origin feat/ctp-1-login", rules))
+        #expect(!blocked("git push origin HEAD:feat/x", rules))
+        #expect(!blocked("git -C ../wt push --set-upstream origin feat/x", rules))
+        #expect(!blocked("gh pr create --fill", rules))
+        #expect(!blocked("git pull --rebase && git merge main", rules))
+        // Rewriting or deleting remote history stays blocked.
+        #expect(blocked("git push --force", rules))
+        #expect(blocked("git push -f origin main", rules))
+        #expect(blocked("git push origin main --force-with-lease", rules))
+        #expect(blocked("git push -uf origin x", rules))
+        #expect(blocked("git push origin +main", rules))
+        #expect(blocked("git push origin --delete old", rules))
+        #expect(blocked("git push origin -d old", rules))
+        #expect(blocked("git push origin :old", rules))
+        #expect(blocked("git push --mirror", rules))
+        #expect(blocked(#"bash -c "git push --force""#, rules))
+        // So do merging PRs, gh api, deploys and cloud tools.
+        #expect(blocked("gh pr merge 12 --squash", rules))
+        #expect(blocked("gh api repos/x/y -X DELETE", rules))
+        #expect(blocked("wrangler deploy", rules))
+        #expect(blocked("aws s3 ls", rules))
+    }
+
+    @Test func allowGitWritesAllowRulesThatDenyRulesStillBeat() {
+        #expect(DuetPolicy.allowRules(for: DuetAccess(enabled: true)).isEmpty)
+        let access = DuetAccess(enabled: true, allowGit: true)
+        let allow = DuetPolicy.allowRules(for: access)
+        #expect(allow.contains("Bash(git push:*)"))
+        #expect(allow.contains("Bash(git commit:*)"))
+        #expect(allow.contains("Bash(gh pr create:*)"))
+        let deny = DuetPolicy.denyRules(for: access)
+        #expect(!deny.contains("Bash(git push:*)"))
+        #expect(!deny.contains("Bash(gh pr create:*)"))
+        #expect(deny.contains("Bash(git push --force:*)"))
+        #expect(deny.contains("Bash(git push -f:*)"))
+        #expect(deny.contains("Bash(gh pr merge:*)"))
+        // A workspace's own blocks win over the allow list.
+        let blockingPush = DuetAccess(enabled: true, blockedPatterns: ["git push"], allowGit: true)
+        #expect(!DuetPolicy.allowRules(for: blockingPush).contains("Bash(git push:*)"))
+        #expect(DuetPolicy.denyRules(for: blockingPush).contains("Bash(git push:*)"))
+    }
+
+    @Test func allowGitIsOffForOlderSaves() throws {
+        let json = #"{"enabled":true,"results":"summary","approvals":"none","blockedPatterns":[],"strictRedaction":false}"#
+        let access = try JSONDecoder().decode(DuetAccess.self, from: Data(json.utf8))
+        #expect(access.enabled)
+        #expect(!access.allowsGit)
+    }
+
     @Test func branchNamesAndSlugs() {
         #expect(DuetTools.isSafeBranch("feat/ctp-123-short-desc"))
         #expect(!DuetTools.isSafeBranch("-rf"))
@@ -113,7 +166,7 @@ struct DuetPolicyTests {
 
 /// Runs the real guard script (`DuetGuard.script`) the way Claude Code would.
 struct DuetGuardScriptTests {
-    private func run(_ hookInput: String, duet: Bool = true, rules: [String]? = nil) throws -> String {
+    private func run(_ hookInput: String, duet: Bool = true, rules: [String]? = nil, audit: URL? = nil) throws -> String {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("duet-guard-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -128,6 +181,7 @@ struct DuetGuardScriptTests {
         process.arguments = [script.path]
         var env = ["PATH": "/usr/bin:/bin"]
         if duet { env["AGENT_TILES_DUET"] = "1"; env["AGENT_TILES_DUET_RULES"] = rulesFile.path }
+        if let audit { env["AGENT_TILES_DUET_AUDIT"] = audit.path; env["AGENT_TILES_DUET_TASK"] = "t-123" }
         process.environment = env
         let input = Pipe(), output = Pipe()
         process.standardInput = input
@@ -159,6 +213,33 @@ struct DuetGuardScriptTests {
         for command in ["git status", "swift test", "git commit -m 'deploy notes'"] {
             #expect(try run(bash(command)).isEmpty, "\(command) was denied")
         }
+    }
+
+    @Test func allowGitLetsPushThroughButNotForcePush() throws {
+        let lines = DuetPolicy.guardLines(for: DuetAccess(enabled: true, allowGit: true))
+        for command in ["git push -u origin feat/x", "gh pr create --fill", "git pull && git push"] {
+            #expect(try run(bash(command), rules: lines).isEmpty, "\(command) was denied")
+        }
+        for command in ["git push --force", "git push -f origin main", "git push origin :old", "git push origin +main",
+                        #"bash -c "git push --delete old""#, "gh pr merge 3", "wrangler deploy"] {
+            #expect(try run(bash(command), rules: lines).contains(#""permissionDecision":"deny""#), "\(command) wasn't denied")
+        }
+    }
+
+    @Test func notesPushesAndPRsInTheAuditLog() throws {
+        let lines = DuetPolicy.guardLines(for: DuetAccess(enabled: true, allowGit: true))
+        let audit = FileManager.default.temporaryDirectory.appendingPathComponent("duet-audit-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: audit) }
+        _ = try run(bash("git commit -m 'push it'"), rules: lines, audit: audit)
+        _ = try run(bash("git push -u origin feat/x"), rules: lines, audit: audit)
+        _ = try run(bash("gh pr create --fill"), rules: lines, audit: audit)
+        let entries = try String(contentsOf: audit, encoding: .utf8).split(separator: "\n").map {
+            try JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
+        }
+        #expect(entries.count == 2)
+        #expect(entries.first??["tool"] as? String == "bash: git push")
+        #expect(entries.last??["tool"] as? String == "bash: gh pr create")
+        #expect(entries.first??["task_id"] as? String == "t-123")
     }
 
     @Test func doesNothingOutsideRemoteTasks() throws {

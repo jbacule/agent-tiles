@@ -4,6 +4,8 @@ import os
 private let guardLog = Logger(subsystem: "dev.jbacule.AgentTiles", category: "duet-guard")
 
 /// The synchronous `PreToolUse` hook that blocks push, PR, deploy and cloud commands in remote (Claude Duet) tasks.
+/// In workspaces with "Allow Git Commands" it lets push and `gh pr create` through (force pushes stay blocked) and
+/// notes each one in the audit log.
 ///
 /// The event hook (`HookPaths.script`) is fire-and-forget and can't block anything. This one is registered next to
 /// it in each account's `settings.json` with matcher `Bash`, and does nothing unless the terminal has
@@ -52,6 +54,19 @@ enum DuetGuard {
         deny "\#(denyReason)"
       fi
     done < "$rules"
+    # Workspaces that allow git: note each push and PR in the audit log (the command itself stays on the Mac).
+    audit="${AGENT_TILES_DUET_AUDIT-}"
+    if [ -n "$audit" ]; then
+      task="$(printf '%s' "${AGENT_TILES_DUET_TASK-}" | tr -cd 'A-Za-z0-9-')"
+      note() {
+        printf '{"decision":"allowed","redactions":0,"task_id":"%s","time":"%s","tool":"%s"}\n' \
+          "$task" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$audit" 2>/dev/null
+      }
+      printf '%s\n' "$segments" | grep -Eiq '(^|[[:space:]/])git([[:space:]]+[^[:space:]]+)*[[:space:]]+push([[:space:]]|$)' \
+        && note "bash: git push"
+      printf '%s\n' "$segments" | grep -Eiq '(^|[[:space:]/])gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)' \
+        && note "bash: gh pr create"
+    fi
     exit 0
     """# }
 

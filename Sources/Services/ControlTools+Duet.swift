@@ -28,8 +28,9 @@ enum DuetTools {
     list_projects to find where to work, then start_task with a clear prompt. Tasks run in the background, \
     usually in their own git worktree: poll with wait_for_task (up to 20 seconds per call) or get_task, and send \
     follow-ups with continue_task once a task is done. Results come back as a summary or less, depending on the \
-    workspace. Pushing, opening or merging PRs, deploys and cloud commands are blocked for remote tasks: say so \
-    and leave that step for Josh on the Mac or iPhone. Confirm with the user before stopping a task or answering \
+    workspace. Merging PRs, deploys and cloud commands are blocked for remote tasks: say so and leave that step \
+    for Josh on the Mac or iPhone. Pushing and opening PRs work only in workspaces where list_workspaces shows \
+    git_allowed (force pushes and deleting remote branches never do); elsewhere they're blocked too. Confirm with the user before stopping a task or answering \
     a permission prompt.
     """
 
@@ -40,7 +41,8 @@ enum DuetTools {
         let s = ControlTools.string
         return [
             t("list_workspaces",
-              "Workspaces (Agent Tiles profiles) open to remote tasks, with their results and approvals modes and agent counts.",
+              "Workspaces (Agent Tiles profiles) open to remote tasks, with their results and approvals modes, whether git "
+                + "(push and PRs included) is allowed, and agent counts.",
               [:], [], true, false),
             t("list_projects",
               "Projects in the enabled workspaces: id, name, workspace, default branch and how task worktrees are made.",
@@ -118,7 +120,8 @@ enum DuetTools {
             var counts: [String: Int] = [:]
             for a in store.agents(in: p.id) { counts[a.state.duetName, default: 0] += 1 }
             return ["id": p.id.uuidString, "name": p.name, "results_mode": p.duetAccess.results.rawValue,
-                    "approvals_mode": p.duetAccess.approvals.rawValue, "agents": counts]
+                    "approvals_mode": p.duetAccess.approvals.rawValue, "git_allowed": p.duetAccess.allowsGit,
+                    "agents": counts]
         }
         let names = list.compactMap { $0["name"] as? String }.joined(separator: ", ")
         return Reply(text: list.isEmpty ? "No workspace is open to remote tasks. Turn one on in Agent Tiles Settings → Claude Duet."

@@ -27,8 +27,9 @@ struct DuetSettingsView: View {
 
                 SectionLabel(title: "Workspaces")
                     .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 4)
-                Text("Each profile is a workspace in Claude Duet, on its own Claude account. Push, PR, deploy and cloud "
-                     + "commands are always blocked for remote tasks; approve those on the Mac or the iPhone.")
+                Text("Each profile is a workspace in Claude Duet, on its own Claude account. Deploy and cloud commands "
+                     + "are always blocked for remote tasks, and push and PRs too unless the workspace allows git; "
+                     + "approve those on the Mac or the iPhone.")
                     .font(.system(size: 11)).foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 10).padding(.bottom, 8)
@@ -263,6 +264,13 @@ private struct DuetProfileCard: View {
                                   .init(value: "plan", title: "Plan Only")]) { value in
                         change { $0.permissionMode = value.isEmpty ? nil : value }
                     }
+                    Theme.line.frame(height: 1)
+                    SettingsSwitchRow(
+                        title: "Allow Git Commands",
+                        detail: "Remote tasks run git without asking: commit, pull, push, merge, rebase, branches, and "
+                            + "gh pr create. Force pushes, deleting remote branches and merging PRs stay blocked.",
+                        dot: nil,
+                        isOn: Binding(get: { access.allowsGit }, set: { on in change { $0.allowGit = on ? true : nil } }))
                     Theme.line.frame(height: 1)
                     SettingsSwitchRow(
                         title: "Strict Redaction",

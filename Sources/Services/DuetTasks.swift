@@ -166,7 +166,7 @@ final class DuetTasks {
 
     // MARK: Guard rails
 
-    /// The extras a remote task's terminal starts with: Claude Code deny rules and permission mode (`--settings`,
+    /// The extras a remote task's terminal starts with: Claude Code deny (and allow) rules and permission mode (`--settings`,
     /// `--permission-mode`), the guard hook's switch and rules file, and optional model and effort.
     func launchExtras(for profile: Profile, taskID: String, model: String? = nil, effort: String? = nil) -> LaunchExtras {
         let access = profile.duetAccess
@@ -175,11 +175,14 @@ final class DuetTasks {
         if let mode = access.launchPermissionMode { args += ["--permission-mode", mode] }
         if let model, !model.isEmpty { args += ["--model", model] }
         if let effort, !effort.isEmpty { args += ["--effort", effort] }
-        return LaunchExtras(arguments: args, environment: [
+        var environment = [
             "AGENT_TILES_DUET": "1",
             "AGENT_TILES_DUET_RULES": rules.path,
             "AGENT_TILES_DUET_TASK": taskID,
-        ])
+        ]
+        // Where git is allowed, the guard hook notes each push and PR in the audit log.
+        if access.allowsGit { environment["AGENT_TILES_DUET_AUDIT"] = DuetAudit.url.path }
+        return LaunchExtras(arguments: args, environment: environment)
     }
 
     /// For a terminal started without its own extras (restored at launch, or resumed by `continue_task`).
@@ -193,7 +196,10 @@ final class DuetTasks {
         let dir = Self.directory.appendingPathComponent("settings", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent(profileID.uuidString + ".json")
-        let settings: [String: Any] = ["permissions": ["deny": DuetPolicy.denyRules(for: access)]]
+        var permissions: [String: Any] = ["deny": DuetPolicy.denyRules(for: access)]
+        let allow = DuetPolicy.allowRules(for: access)
+        if !allow.isEmpty { permissions["allow"] = allow }
+        let settings: [String: Any] = ["permissions": permissions]
         if let data = try? JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
            (try? Data(contentsOf: url)) != data {
             try? data.write(to: url, options: .atomic)

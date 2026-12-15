@@ -46,6 +46,11 @@ struct DuetAccess: Codable, Hashable {
     var permissionMode: String?
     /// Stricter redaction: every number of 6+ digits and every URL with a query string.
     var strictRedaction = false
+    /// Remote tasks run everyday git (and `gh pr create`) without asking, push included. Force pushes, deleting
+    /// remote branches and merging PRs stay blocked. Optional so profiles saved before it still decode.
+    var allowGit: Bool?
+
+    var allowsGit: Bool { allowGit == true }
 
     static let disabled = DuetAccess()
     static let permissionModes = ["acceptEdits", "plan"]
@@ -117,19 +122,52 @@ enum DuetPolicy {
         Rule(prefix: "rsync"),
     ]
 
+    /// What "Allow Git Commands" lifts from `builtIn`.
+    static let gitUnblocked: Set<String> = ["git push", "gh pr create"]
+
+    /// Still refused with "Allow Git Commands": pushes that rewrite or delete remote history (`--force`, `-f`,
+    /// `--force-with-lease`, `+branch`, `--delete`, `-d`, `:branch`, `--mirror`, `--prune`).
+    static let gitGuards: [Rule] = [
+        Rule(prefix: "git push --force",
+             regex: "(^|[[:space:]/])git([[:space:]]+[^[:space:]]+)*[[:space:]]+push([[:space:]]+[^[:space:]]+)*[[:space:]]+"
+                + "(-[A-Za-z]*[fd][A-Za-z]*|--force[^[:space:]]*|--delete|--mirror|--prune|[+][^[:space:]]+|:[^[:space:]]*)([[:space:]]|$)"),
+        // Claude Code's own deny rule for the short form; the regex above already covers it in the hook.
+        Rule(prefix: "git push -f", regex: ""),
+    ]
+
+    /// With "Allow Git Commands", these run without a permission prompt (Claude Code `permissions.allow`).
+    /// Deny rules still win over them, so a force push is refused even though `git push` is allowed.
+    static let gitAllowed = [
+        "git status", "git diff", "git log", "git show", "git blame", "git add", "git rm", "git mv", "git commit",
+        "git restore", "git reset", "git stash", "git branch", "git checkout", "git switch", "git fetch", "git pull",
+        "git push", "git merge", "git rebase", "git cherry-pick", "git revert", "git tag", "git remote",
+        "git rev-parse", "git worktree", "gh pr create", "gh pr view", "gh pr list", "gh pr status", "gh pr checks",
+        "gh pr diff",
+    ]
+
     /// A workspace can add this to refuse scripts named like deploys: `./deploy.sh`, `scripts/deploy-prod`,
     /// `npm run deploy:prod`, `make deploy`, `sh deploy.sh`. Only where the segment starts, so a commit message
     /// or `grep deploy` still runs.
     static let deployScripts = "deploy scripts"
     static let deployScriptsRegex = "^[[:space:]]*(sudo[[:space:]]+)?((npm|pnpm|yarn|bun)[[:space:]]+(run[[:space:]]+)?|make[[:space:]]+|just[[:space:]]+|(ba|z)?sh[[:space:]]+)?([^[:space:]]*/)?[^[:space:]/]*deploy[^[:space:]]*([[:space:]]|$)"
 
-    /// Every rule for a workspace: the built-in list plus its own prefixes.
+    /// Every rule for a workspace: the built-in list (less push and PR creation where git is allowed) plus its own
+    /// prefixes.
     static func rules(for access: DuetAccess) -> [Rule] {
+        let base = access.allowsGit ? builtIn.filter { !gitUnblocked.contains($0.prefix) } + gitGuards : builtIn
         let extra = access.blockedPatterns
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .map { Rule(prefix: $0) }
-        return builtIn + extra.filter { e in !builtIn.contains { $0.prefix == e.prefix } }
+        return base + extra.filter { e in !base.contains { $0.prefix == e.prefix } }
+    }
+
+    /// Claude Code permission rules for `permissions.allow`: the everyday git commands where git is allowed, less
+    /// any the workspace blocks itself.
+    static func allowRules(for access: DuetAccess) -> [String] {
+        guard access.allowsGit else { return [] }
+        let blocked = Set(rules(for: access).map(\.prefix))
+        return gitAllowed.filter { !blocked.contains($0) }.map { "Bash(\($0):*)" }
     }
 
     /// Claude Code permission rules for `permissions.deny`.
