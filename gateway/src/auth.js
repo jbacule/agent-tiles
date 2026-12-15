@@ -77,7 +77,7 @@ async function startGitHub(authRequest, env, headers) {
   const verifier = randomString(48);
   const upstream = await oauth.beginUpstream(authRequest, { data: { verifier }, headers });
   const github = new URL("https://github.com/login/oauth/authorize");
-  github.searchParams.set("client_id", env.GITHUB_CLIENT_ID);
+  github.searchParams.set("client_id", (env.GITHUB_CLIENT_ID || "").trim());
   github.searchParams.set("redirect_uri", `${gatewayOrigin(env)}/callback`);
   github.searchParams.set("scope", "read:user");
   github.searchParams.set("state", upstream.state);
@@ -102,8 +102,8 @@ async function callback(request, env) {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      client_id: env.GITHUB_CLIENT_ID,
-      client_secret: env.GITHUB_CLIENT_SECRET,
+      client_id: (env.GITHUB_CLIENT_ID || "").trim(),
+      client_secret: (env.GITHUB_CLIENT_SECRET || "").trim(),
       code: params.get("code"),
       redirect_uri: `${gatewayOrigin(env)}/callback`,
       code_verifier: data.verifier,
@@ -113,7 +113,9 @@ async function callback(request, env) {
   if (!token.access_token) {
     // GitHub's error code only (e.g. incorrect_client_credentials, bad_verification_code): never the code or secret.
     const reason = typeof token.error === "string" ? token.error.replace(/[^a-z_]/g, "") : `http_${tokenResponse.status}`;
-    console.warn("github token exchange failed", reason, token.error_description || "");
+    // Lengths only, to spot a mis-pasted value (an OAuth app's ID is 20 characters, its secret 40).
+    console.warn("github token exchange failed", reason, token.error_description || "",
+      `id=${(env.GITHUB_CLIENT_ID || "").trim().length} secret=${(env.GITHUB_CLIENT_SECRET || "").trim().length}`);
     return page(502, "GitHub sign-in failed", `GitHub didn't return a token (${escape(reason)}). Try again from Claude.`);
   }
   const userResponse = await fetch("https://api.github.com/user", {
