@@ -90,6 +90,39 @@ struct AgentOutputHeuristicsTests {
         #expect(p.summary == "Claude has questions for you")
     }
 
+    /// Claude Code 2.x asks before it opens a folder it hasn't been trusted with (trimmed screen).
+    static let trustScreen = """
+    Accessing workspace:
+    /Users/me/projects/sample/duet-git-test/.claude/worktrees/create-file-task-test-3f57
+    Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open \
+    source project, or work from your team). If not, take a moment to review what's in this folder first.
+    Claude Code'll be able to read, edit, and execute files here.
+    This folder is part of the repository at:
+    /Users/me/projects/sample/duet-git-test
+    Saying yes trusts that whole repository, including anything added there later, and its settings can run commands.
+    ❯ No, exit
+      Yes, I trust this folder and its repository
+    enter to confirm · esc to cancel
+    """
+
+    @Test func folderTrustScreenNeedsYou() throws {
+        #expect(H.isTrustPrompt(Self.trustScreen))
+        let p = try #require(H.trustPrompt)
+        #expect(p.questions?.isEmpty == true)
+        #expect(p.summary == "Claude asks whether to trust this folder")
+    }
+
+    @Test func folderTrustScreenDrawnWithCursorMovesNeedsYou() {
+        let drawn = "Accessing\u{1B}[1Cworkspace:\u{1B}[2;1HYes,\u{1B}[1CI\u{1B}[1Ctrust\u{1B}[3;5Hthis\u{1B}[1Cfolder"
+        #expect(H.isTrustPrompt(H.stripANSI(drawn)))
+        #expect(H.isTrustPrompt("Accessingworkspace: Yes, I trustthisfolder"))
+    }
+
+    @Test func trustWordsInOrdinaryOutputAreNotTheScreen() {
+        #expect(!H.isTrustPrompt("I trust this folder is fine. Do you trust me?"))
+        #expect(!H.isTrustPrompt("enter to confirm · esc to cancel"))
+    }
+
     @Test func ordinaryOutputIsNotAPrompt() {
         let screen = "⏺ Updated 3 files\n  1. Theme.swift\n  2. ProjectsSection.swift"
         #expect(H.permissionPrompt(newText: screen, context: screen) == nil)

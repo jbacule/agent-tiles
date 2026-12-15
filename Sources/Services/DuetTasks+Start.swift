@@ -167,6 +167,8 @@ extension DuetTasks {
         var commits: [String] = []
         /// Claude's last reply, unredacted (only for the Mac and the phone).
         var reply: String?
+        /// Whether `reply` came from the transcript, not the terminal's shortened last line.
+        var fromTranscript = false
 
         /// The `<duet-summary>` block, or nil.
         var summary: String? { reply.flatMap(DuetRedactor.summaryBlock) }
@@ -185,6 +187,7 @@ extension DuetTasks {
         var details = await Self.gitDetails(task)
         let text = await reply
         details.reply = text ?? (lastReply?.isEmpty == false ? lastReply : nil)
+        details.fromTranscript = text != nil
         return details
     }
 

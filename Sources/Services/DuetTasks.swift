@@ -186,7 +186,7 @@ final class DuetTasks {
             case nil:
                 if task.state != .done {
                     task.state = .stopped
-                    task.note = "The agent's terminal closed (it was closed, or Agent Tiles quit). continue_task resumes it."
+                    task.note = "The agent's terminal closed (it was closed, or Agent Tiles quit). Continue resumes it."
                 }
             }
         }
@@ -200,12 +200,19 @@ final class DuetTasks {
     }
 
     /// Reads the task's last reply and keeps its `<duet-summary>` (off the main actor).
-    func refreshSummary(_ id: String) {
+    /// The transcript gets the turn's end a moment after the terminal reports it; until then only the terminal's
+    /// shortened last line is known, so it tries again a few times before settling for that.
+    func refreshSummary(_ id: String, attempt: Int = 0) {
         guard let task = task(id), !summaryReads.contains(id) else { return }
         summaryReads.insert(id)
         Task { @MainActor in
             let details = await self.details(task)
             self.summaryReads.remove(id)
+            if !details.fromTranscript, attempt < 5 {
+                try? await Task.sleep(for: .seconds(2))
+                self.refreshSummary(id, attempt: attempt + 1)
+                return
+            }
             let summary = details.summary ?? details.reply.map { String($0.suffix(1200)) }
             self.update(id) { $0.summary = summary ?? $0.summary }
         }

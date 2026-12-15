@@ -4,7 +4,7 @@ import Testing
 
 struct DuetPolicyTests {
     @Test func accessLevelsMapToClaudeCodeModes() {
-        #expect(DuetAccess.Access.ask.permissionMode == nil)
+        #expect(DuetAccess.Access.ask.permissionMode == "default")
         #expect(DuetAccess.Access.auto.permissionMode == "auto")
         #expect(DuetAccess.Access.full.permissionMode == "bypassPermissions")
         #expect(DuetAccess.Access.allCases.map(\.title) == ["Ask for Approval", "Auto", "Full Access"])

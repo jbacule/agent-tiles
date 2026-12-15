@@ -39,10 +39,11 @@ struct DuetAccess: Codable, Hashable {
             }
         }
 
-        /// Claude Code `--permission-mode`; nil is its default.
+        /// Claude Code `--permission-mode`. Ask passes `default` explicitly, or Claude would use the account's own
+        /// default mode, which may be auto.
         var permissionMode: String? {
             switch self {
-            case .ask: nil
+            case .ask: "default"
             case .auto: "auto"
             case .full: "bypassPermissions"
             }

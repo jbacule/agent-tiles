@@ -12,32 +12,36 @@ struct SidebarAccordion<Trailing: View, Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(.easeOut(duration: 0.15)) { isCollapsed.toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .bold))
-                        .frame(width: 12)
-                        .rotationEffect(.degrees(isCollapsed ? -90 : 0))
-                    Text(title.uppercased())
-                        .font(Theme.sectionLabel)
-                        .tracking(0.8)
-                    Spacer(minLength: 0)
-                    trailing()
-                        .font(Theme.monoSmall)
+            // The trailing buttons sit beside the toggle, not inside it, so accessibility can press them.
+            HStack(spacing: 6) {
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { isCollapsed.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .bold))
+                            .frame(width: 12)
+                            .rotationEffect(.degrees(isCollapsed ? -90 : 0))
+                        Text(title.uppercased())
+                            .font(Theme.sectionLabel)
+                            .tracking(0.8)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(hovering ? Theme.fg : Theme.faint)
-                .padding(.leading, 6).padding(.trailing, 4)
-                .frame(height: 26)
-                .hoverRow(hovering)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(title)
+                .accessibilityValue(isCollapsed ? "collapsed" : "expanded")
+                trailing()
+                    .font(Theme.monoSmall)
             }
-            .buttonStyle(.plain)
+            .foregroundStyle(hovering ? Theme.fg : Theme.faint)
+            .padding(.leading, 6).padding(.trailing, 4)
+            .frame(height: 26)
+            .hoverRow(hovering)
             .onHover { hovering = $0 }
             .padding(.top, 4)
-            .accessibilityLabel(title)
-            .accessibilityValue(isCollapsed ? "collapsed" : "expanded")
 
             if !isCollapsed {
                 content()

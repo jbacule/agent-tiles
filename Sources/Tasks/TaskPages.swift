@@ -249,9 +249,13 @@ private struct TaskPage: View {
                 if task.state == .needs_you, let p = terminal?.pendingPermission {
                     block("Waiting on You") {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(p.isQuestion ? "Claude asked a question." : p.summary)
+                            Text(p.isQuestion && p.questions?.isEmpty == false ? "Claude asked a question." : p.summary)
                                 .font(.system(size: 12.5)).foregroundStyle(Theme.fg)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if let message = p.message, !message.isEmpty {
+                                Text(message).font(.system(size: 12)).foregroundStyle(Theme.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             Button("Answer in Terminal") { if let terminal { store.focus(terminal.id) } }
                                 .buttonStyle(SidebarButtonStyle(primary: true, compact: true))
                         }

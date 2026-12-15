@@ -69,6 +69,11 @@ final class AgentOutputHeuristics {
         }
 
         let isAgent = t.isAgent
+        // Claude's folder-trust screen comes before its session starts, so no hook reports it, with or without
+        // hooks. It's answered in the terminal (its first choice is No), never with Allow.
+        if isAgent, t.state != .needsYou, Self.isTrustPrompt(window) {
+            store.update(id, state: .needsYou, permission: Self.trustPrompt)
+        }
         if !hasHooks(id) {
             let working = text.localizedCaseInsensitiveContains("esc to interrupt")
             if working { b.lastWorkingSignal = .now }
@@ -116,6 +121,19 @@ final class AgentOutputHeuristics {
         ansi.replaceMatches(in: ns, range: NSRange(location: 0, length: ns.length), withTemplate: "")
         return ns as String
     }
+
+    /// Claude Code's "Accessing workspace" screen: it asks whether to trust a folder before opening it.
+    /// Compared without whitespace: Claude draws this screen with cursor moves, so stripped words can run together.
+    static func isTrustPrompt(_ text: String) -> Bool {
+        let flat = text.lowercased().filter { !$0.isWhitespace }
+        return flat.contains("trustthisfolder")
+            && (flat.contains("accessingworkspace") || flat.contains("quicksafetycheck"))
+    }
+
+    static let trustPrompt = PermissionRequest(
+        summary: "Claude asks whether to trust this folder",
+        message: "Open the terminal and choose \"Yes, I trust this folder\". It's asked once per repository.",
+        questions: [])
 
     private static let promptPhrases = ["Do you want to proceed?", "Do you want to make this edit",
                                         "Do you want to create", "Do you want to allow"]
