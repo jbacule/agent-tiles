@@ -19,8 +19,8 @@ export async function handleAuth(request, env) {
       if (error.redirectTo) return Response.redirect(error.redirectTo, 302);
       return page(400, "Sign-in didn't work", escape(error.description || "The request expired or was opened in another browser. Start again from Claude."));
     }
-    console.error("auth error", error?.message);
-    return page(500, "Something went wrong", "The gateway couldn't finish signing in. Try again from Claude.");
+    console.error("auth error", url.pathname, error?.name, error?.message);
+    return page(500, "Something went wrong", `The gateway couldn't finish signing in (${escape(error?.name || "Error")}: ${escape(String(error?.message || "").slice(0, 160))}). Try again from Claude.`);
   }
   return null;
 }
@@ -111,7 +111,10 @@ async function callback(request, env) {
   });
   const token = await tokenResponse.json().catch(() => ({}));
   if (!token.access_token) {
-    return page(502, "GitHub sign-in failed", "GitHub didn't return a token. Try again from Claude.");
+    // GitHub's error code only (e.g. incorrect_client_credentials, bad_verification_code): never the code or secret.
+    const reason = typeof token.error === "string" ? token.error.replace(/[^a-z_]/g, "") : `http_${tokenResponse.status}`;
+    console.warn("github token exchange failed", reason, token.error_description || "");
+    return page(502, "GitHub sign-in failed", `GitHub didn't return a token (${escape(reason)}). Try again from Claude.`);
   }
   const userResponse = await fetch("https://api.github.com/user", {
     headers: { Authorization: `Bearer ${token.access_token}`, "User-Agent": "agent-tiles-gateway", Accept: "application/vnd.github+json" },
